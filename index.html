@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Mercado Libre | Redirección OAuth</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#202124;font:16px/1.6 system-ui,sans-serif}header{background:#ffe600;padding:18px 24px;font-weight:700}main{max-width:640px;margin:48px auto;padding:0 20px}article{background:#fff;border:1px solid #dfe2e7;border-radius:16px;padding:28px}h1{font-size:1.65rem;line-height:1.2;margin:0 0 16px}h2{font-size:1.05rem}code{background:#f2f4f7;padding:3px 5px;border-radius:4px;overflow-wrap:anywhere}li{margin:12px 0}.note{border-left:3px solid #9b7800;padding-left:12px;color:#494949}footer{font-size:.85rem;color:#565b62;margin:18px 0}
+</style>
+</head>
+<body>
+<header>Integración Mercado Libre</header>
+<main>
+<article>
+<h1>Redirección OAuth</h1>
+<p>Esta página es el destino de la autorización iniciada desde el cliente local. No confirma por sí sola que la cuenta esté conectada.</p>
+<h2>Completar la autorización</h2>
+<ol>
+<li>Si llegaste aquí desde Mercado Libre, copia la dirección completa desde la barra de direcciones del navegador, incluidos sus parámetros.</li>
+<li>En la terminal del repositorio de integración, ejecuta <code>python -m mercadolibre auth-finish</code>.</li>
+<li>Pega la dirección en la solicitud oculta del programa. El cliente verificará la respuesta y completará el intercambio de tokens.</li>
+<li>Cierra esta pestaña después de finalizar. Si abriste esta página directamente, inicia el proceso con <code>python -m mercadolibre auth-start</code>.</li>
+</ol>
+<p class="note"><strong>Seguridad:</strong> no compartas la dirección con parámetros de autorización, ni introduzcas credenciales en esta página. El código es temporal y debe canjearse desde el cliente local con PKCE.</p>
+</article>
+<footer>Callback HTTPS estático · Sin formularios, scripts, rastreadores ni almacenamiento de credenciales en la página.</footer>
+</main>
+</body>
+</html>
