@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-5mDum/QTC7MGBUhelnl4Z/Bi/wFV9JWMOJLxX70SjBfnMEsp56OGRbMDGlgjaAa8'; connect-src http://127.0.0.1:48153; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <title>Completar la autorización | Mercado Libre</title>
   <style>
     * { box-sizing: border-box }
@@ -25,6 +25,7 @@
     summary:focus-visible { outline: 2px solid #0053a6; outline-offset: 3px }
     footer { font-size: .875rem; color: #555b61; margin: 1rem 0 }
   </style>
+  <script defer src="relay.js" integrity="sha384-5mDum/QTC7MGBUhelnl4Z/Bi/wFV9JWMOJLxX70SjBfnMEsp56OGRbMDGlgjaAa8"></script>
 </head>
 <body>
   <header>Integración Mercado Libre</header>
@@ -49,7 +50,7 @@
         <p>Usa únicamente la dirección de la última redirección. Si cancelaste el acceso en Mercado Libre, tendrás que autorizarlo de nuevo para continuar.</p>
       </details>
     </article>
-    <footer>Esta página estática no verifica la conexión ni procesa credenciales. El cliente local valida la respuesta de Mercado Libre.</footer>
+    <footer>El cliente local valida la respuesta. Esta página no guarda credenciales.</footer>
   </main>
 </body>
 </html>
