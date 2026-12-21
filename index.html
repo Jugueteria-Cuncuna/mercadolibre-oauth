@@ -1,32 +1,55 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="referrer" content="no-referrer">
-<meta name="robots" content="noindex, nofollow, noarchive">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Mercado Libre | Redirección OAuth</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#202124;font:16px/1.6 system-ui,sans-serif}header{background:#ffe600;padding:18px 24px;font-weight:700}main{max-width:640px;margin:48px auto;padding:0 20px}article{background:#fff;border:1px solid #dfe2e7;border-radius:16px;padding:28px}h1{font-size:1.65rem;line-height:1.2;margin:0 0 16px}h2{font-size:1.05rem}code{background:#f2f4f7;padding:3px 5px;border-radius:4px;overflow-wrap:anywhere}li{margin:12px 0}.note{border-left:3px solid #9b7800;padding-left:12px;color:#494949}footer{font-size:.85rem;color:#565b62;margin:18px 0}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Completar la autorización | Mercado Libre</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #f5f6f8; color: #202124; font: 1rem/1.55 system-ui, sans-serif }
+    header { background: #ffe600; padding: 1rem 5%; font-weight: 700 }
+    main { max-width: 42rem; margin: clamp(1rem, 5vw, 3rem) auto; padding: 0 1rem }
+    article { background: white; border: 1px solid #dfe2e7; border-radius: 1rem; padding: clamp(1rem, 4vw, 2rem) }
+    h1 { margin: 0; font-size: 1.65rem; line-height: 1.2 }
+    ol { padding-left: 1.5rem }
+    li { margin: 1rem 0 }
+    li::marker { font-weight: 700 }
+    code { display: block; margin: .6rem 0; padding: .65rem; background: #f2f4f7; border-radius: .4rem;
+           font-size: .95rem; overflow-wrap: anywhere; user-select: all }
+    aside { border-left: 3px solid #947300; padding-left: .85rem }
+    details { margin-top: 1.5rem; border-top: 1px solid #dfe2e7; padding-top: 1rem }
+    summary { cursor: pointer; font-weight: 600 }
+    summary:focus-visible { outline: 2px solid #0053a6; outline-offset: 3px }
+    footer { font-size: .875rem; color: #555b61; margin: 1rem 0 }
+  </style>
 </head>
 <body>
-<header>Integración Mercado Libre</header>
-<main>
-<article>
-<h1>Redirección OAuth</h1>
-<p>Esta página es el destino de la autorización iniciada desde el cliente local. No confirma por sí sola que la cuenta esté conectada.</p>
-<h2>Completar la autorización</h2>
-<ol>
-<li>Si llegaste aquí desde Mercado Libre, copia la dirección completa desde la barra de direcciones del navegador, incluidos sus parámetros.</li>
-<li>En la terminal del repositorio de integración, ejecuta <code>python -m mercadolibre auth-finish</code>.</li>
-<li>Pega la dirección en la solicitud oculta del programa. El cliente verificará la respuesta y completará el intercambio de tokens.</li>
-<li>Cierra esta pestaña después de finalizar. Si abriste esta página directamente, inicia el proceso con <code>python -m mercadolibre auth-start</code>.</li>
-</ol>
-<p class="note"><strong>Seguridad:</strong> no compartas la dirección con parámetros de autorización, ni introduzcas credenciales en esta página. El código es temporal y debe canjearse desde el cliente local con PKCE.</p>
-</article>
-<footer>Callback HTTPS estático · Sin formularios, scripts, rastreadores ni almacenamiento de credenciales en la página.</footer>
-</main>
+  <header>Integración Mercado Libre</header>
+  <main>
+    <article>
+      <h1>Completa la autorización en tu terminal</h1>
+      <p>Si Mercado Libre te redirigió aquí, sigue estos pasos en el equipo donde iniciaste la autorización.</p>
+      <aside><strong>La dirección contiene un código temporal.</strong> No la compartas por chat, correo ni capturas de pantalla.</aside>
+      <ol>
+        <li>Desde la carpeta del cliente de integración, ejecuta
+          <code>python -m mercadolibre auth-finish</code>
+        </li>
+        <li>Cuando el programa solicite la URL, copia la dirección completa de esta pestaña, incluidos los parámetros. Pégala en la entrada oculta de la terminal y presiona <kbd>Enter</kbd>.</li>
+        <li>Espera la confirmación del programa y cierra esta pestaña. Para comprobar la conexión, ejecuta
+          <code>python -m mercadolibre check</code>
+        </li>
+      </ol>
+      <details>
+        <summary>¿Abriste la página directamente o venció el código?</summary>
+        <p>Inicia una nueva autorización en la terminal y abre el enlace que genere el programa.</p>
+        <code>python -m mercadolibre auth-start</code>
+        <p>Usa únicamente la dirección de la última redirección. Si cancelaste el acceso en Mercado Libre, tendrás que autorizarlo de nuevo para continuar.</p>
+      </details>
+    </article>
+    <footer>Esta página estática no verifica la conexión ni procesa credenciales. El cliente local valida la respuesta de Mercado Libre.</footer>
+  </main>
 </body>
 </html>
