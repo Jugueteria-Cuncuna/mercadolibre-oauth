@@ -1,56 +1,46 @@
 <!doctype html>
-<html lang="es">
+<html lang="es-CL">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-5mDum/QTC7MGBUhelnl4Z/Bi/wFV9JWMOJLxX70SjBfnMEsp56OGRbMDGlgjaAa8'; connect-src http://127.0.0.1:48153; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-  <title>Completar la autorización | Mercado Libre</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-p9dIZ5hwNfYIwDkhukEwyNkCHtHFcvUz6aXzzum9GEjMhA+YSlX48E6+u6DMd8CC' 'sha384-5mDum/QTC7MGBUhelnl4Z/Bi/wFV9JWMOJLxX70SjBfnMEsp56OGRbMDGlgjaAa8'; connect-src https://yzkgzjhbpzjspvfzkqkn.supabase.co http://127.0.0.1:48153; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Conexión con Mercado Libre · Cuncuna</title>
   <style>
-    * { box-sizing: border-box }
-    body { margin: 0; background: #f5f6f8; color: #202124; font: 1rem/1.55 system-ui, sans-serif }
-    header { background: #ffe600; padding: 1rem 5%; font-weight: 700 }
-    main { max-width: 42rem; margin: clamp(1rem, 5vw, 3rem) auto; padding: 0 1rem }
-    article { background: white; border: 1px solid #dfe2e7; border-radius: 1rem; padding: clamp(1rem, 4vw, 2rem) }
-    h1 { margin: 0; font-size: 1.65rem; line-height: 1.2 }
-    ol { padding-left: 1.5rem }
-    li { margin: 1rem 0 }
-    li::marker { font-weight: 700 }
-    code { display: block; margin: .6rem 0; padding: .65rem; background: #f2f4f7; border-radius: .4rem;
-           font-size: .95rem; overflow-wrap: anywhere; user-select: all }
-    aside { border-left: 3px solid #947300; padding-left: .85rem }
-    details { margin-top: 1.5rem; border-top: 1px solid #dfe2e7; padding-top: 1rem }
-    summary { cursor: pointer; font-weight: 600 }
-    summary:focus-visible { outline: 2px solid #0053a6; outline-offset: 3px }
-    footer { font-size: .875rem; color: #555b61; margin: 1rem 0 }
+    *{box-sizing:border-box}
+    body{margin:0;background:#f4f7f8;color:#152c3c;font:1rem/1.55 system-ui,sans-serif}
+    header{background:#fff;border-bottom:1px solid #e1e8ed;padding:1rem 6%;display:flex;align-items:center;gap:.8rem}
+    strong{font-size:1.15rem;letter-spacing:-.04em}header span{border-left:1px solid #bfd0dc;padding-left:.85rem;color:#465f70}
+    main{max-width:36rem;margin:clamp(2rem,10vh,7rem) auto;padding:0 1rem}
+    article{border:1px solid #d9e4e9;background:white;border-radius:1.3rem;padding:clamp(1.4rem,5vw,2.5rem);box-shadow:0 12px 28px #193c530a}
+    h1{font-size:clamp(1.6rem,5vw,2rem);line-height:1.14;letter-spacing:-.035em;margin:1.2rem 0 .85rem}
+    p{color:#415b6d;margin:.7rem 0 .9rem}details{margin-top:1.4rem;border-top:1px solid #dae4e9;padding-top:1.1rem}
+    summary{cursor:pointer;font-weight:600}code{display:block;overflow-wrap:anywhere;padding:.6rem;background:#eff5f7;border-radius:.4rem}
+    footer{font-size:.9rem;color:#506575;padding:1.2rem .6rem}
+    .icon{width:3.6rem;height:3.6rem;border-radius:1rem;background:#ffe600;display:grid;place-items:center}
+    [data-status=error] .icon{background:#ffdfd6}[data-status=ok] .icon{background:#acf2d4}
+    [data-status=waiting] .icon{outline:3px solid #ffed5290;outline-offset:4px}
   </style>
+  <script defer src="hosted.js" integrity="sha384-p9dIZ5hwNfYIwDkhukEwyNkCHtHFcvUz6aXzzum9GEjMhA+YSlX48E6+u6DMd8CC"></script>
   <script defer src="relay.js" integrity="sha384-5mDum/QTC7MGBUhelnl4Z/Bi/wFV9JWMOJLxX70SjBfnMEsp56OGRbMDGlgjaAa8"></script>
 </head>
 <body>
-  <header>Integración Mercado Libre</header>
+  <header><strong>Cuncuna</strong><span>Mercado Libre Chile</span></header>
   <main>
-    <article>
-      <h1>Completa la autorización en tu terminal</h1>
-      <p>Si Mercado Libre te redirigió aquí, sigue estos pasos en el equipo donde iniciaste la autorización.</p>
-      <aside><strong>La dirección contiene un código temporal.</strong> No la compartas por chat, correo ni capturas de pantalla.</aside>
-      <ol>
-        <li>Desde la carpeta del cliente de integración, ejecuta
-          <code>python -m mercadolibre auth-finish</code>
-        </li>
-        <li>Cuando el programa solicite la URL, copia la dirección completa de esta pestaña, incluidos los parámetros. Pégala en la entrada oculta de la terminal y presiona <kbd>Enter</kbd>.</li>
-        <li>Espera la confirmación del programa y cierra esta pestaña. Para comprobar la conexión, ejecuta
-          <code>python -m mercadolibre check</code>
-        </li>
-      </ol>
-      <details>
-        <summary>¿Abriste la página directamente o venció el código?</summary>
-        <p>Inicia una nueva autorización en la terminal y abre el enlace que genere el programa.</p>
-        <code>python -m mercadolibre auth-start</code>
-        <p>Usa únicamente la dirección de la última redirección. Si cancelaste el acceso en Mercado Libre, tendrás que autorizarlo de nuevo para continuar.</p>
+    <article aria-live="polite">
+      <div class="icon"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="13" width="20" height="15" rx="4"/><path d="M10 13V9a6 6 0 0 1 12 0v4M16 19v3"/></svg></div>
+      <h1>Conexión de vendedor</h1>
+      <p id="detail">Para conectar tu cuenta, abre el enlace privado «Autorizar cuenta de vendedor» del último control de Mercado Libre en GitHub Actions.</p>
+      <details id="manual">
+        <summary>Inicié el acceso desde una terminal</summary>
+        <p>Solo si usaste el comando de autorización local, ejecuta en el mismo equipo</p>
+        <code>python -m mercadolibre auth-finish</code>
+        <p>Pega la dirección completa de esta pestaña en la entrada oculta del programa y verifica la conexión.</p>
+        <code>python -m mercadolibre check</code>
       </details>
     </article>
-    <footer>El cliente local valida la respuesta. Esta página no guarda credenciales.</footer>
+    <footer>No compartas esta dirección ni los códigos de autorización. Esta página nunca te pedirá una contraseña o un secreto de aplicación.</footer>
   </main>
 </body>
 </html>
