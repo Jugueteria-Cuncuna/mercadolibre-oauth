@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'sha256-G2y03wkMmTvE24OBwmQbirKsdSwWx6Toy1gCcs0LK+U='; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Cuncuna Gestión · Juguetería Cuncuna</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f9f8;color:#092548;font:16px/1.52 system-ui,sans-serif}
+header,main,footer{max-width:1050px;margin:auto;padding:0 5%}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{padding-block:22px}
+.brand{display:flex;align-items:center;gap:10px;font-size:1.08rem;letter-spacing:-.03em;font-weight:780}
+small,footer{font-size:.85rem;color:#44586c}
+main{display:grid;grid-template-columns:1fr 1.1fr;gap:6%;align-items:center;padding-block:clamp(32px,7vw,88px);border-block:1px solid #dbe5e6}
+h1{font-size:clamp(2.6rem,5vw,4.1rem);line-height:1;letter-spacing:-.065em;margin:14px 0 22px}
+h1 span{color:#00766f}
+p{color:#395368;margin:8px 0 20px}
+.tag{font-weight:750;color:#00665f;font-size:.77rem;letter-spacing:.1em;text-transform:uppercase}
+article{border:1px solid #d8e5e6;background:white;border-radius:24px;padding:clamp(18px,3vw,34px);box-shadow:0 18px 48px #1236500a}
+h2{font-size:1.4rem;letter-spacing:-.035em;margin:0}
+mark{background:#fff0ba;border-radius:6px;padding:4px 9px;font:700 .78rem system-ui;color:#664800}
+.item{border-block:1px solid #dbe5e6;margin:20px 0;padding:18px 0;display:flex;align-items:center;gap:15px}
+.item small{display:block;margin-top:3px}
+input{width:88px;padding:9px;border:1px solid #8fa6b7;border-radius:9px;font:inherit;text-align:center;color:inherit}
+label{font-weight:600}
+output{display:block;margin:16px 0;background:#e6f8f4;border-radius:12px;padding:14px;color:#005853;font-size:.95rem}
+button{font:650 .94rem system-ui;cursor:pointer;border:none;border-radius:10px;padding:13px 16px;background:#082548;color:white}
+button:last-child{background:transparent;color:#31516a;padding-inline:6px}
+button:disabled{opacity:.58;cursor:default}
+article>small{display:block;margin-top:18px}
+@media(max-width:770px){main{grid-template-columns:1fr;gap:12px}header,main,footer{max-width:550px}header small{text-align:right}footer{flex-wrap:wrap}.brand{font-size:.95rem}}
+</style>
+</head>
+<body>
+<header><div class="brand"><img src="data:image/png;base64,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" width="50" height="50" alt="">Juguetería Cuncuna</div><small>Uso interno · Chile</small></header>
+<main>
+<section>
+<div class="tag">Gestión de publicaciones</div>
+<h1>Cuncuna <span>Gestión</span></h1>
+<p>El equipo de Juguetería Cuncuna usa esta herramienta para revisar el catálogo de su tienda en Mercado Libre Chile.</p>
+<strong>Stock y precios</strong>
+<p>Comparamos los valores publicados con los de la tienda por SKU. Validamos los cambios antes de actualizar cada publicación.</p>
+<strong>Ventas y envíos</strong>
+<p>Consultamos el estado de los pedidos y sus referencias de envío para organizar los despachos.</p>
+</section>
+<article aria-label="Demostración interactiva">
+<div class="row"><h2>Ajuste de stock</h2><mark>Simulación</mark></div>
+<div class="item">
+<svg width="58" height="58" viewBox="0 0 58 58" aria-hidden="true">
+<rect width="58" height="58" rx="12" fill="#f1f5f6"/>
+<path d="M17 26L29 10 41 26Z" fill="#f06150"/><rect x="10" y="29" width="18" height="18" rx="3" fill="#00b7ab"/><circle cx="39" cy="38" r="9" fill="#ffbf00"/>
+</svg>
+<div><strong>Bloques de madera</strong><small>SKU DEMO-01 · $12.990 CLP</small></div>
+</div>
+<div class="row">Stock publicado<strong id="current">12 unidades</strong></div>
+<br>
+<div class="row"><label for="next">Stock en bodega</label><input id="next" type="number" required min="0" max="9999" step="1" value="8"></div>
+<output for="next" id="preview" aria-live="polite">Vista previa · De 12 a 8 unidades.</output>
+<div class="row"><button id="apply" disabled>Simular ajuste</button><button id="reset">Reiniciar</button></div>
+<small>Datos ficticios. Esta demostración funciona en tu navegador y no envía cambios a Mercado Libre.</small>
+</article>
+</main>
+<footer>Juguetería Cuncuna <span>Acceso operativo exclusivo de la tienda autorizada</span></footer>
+<script>
+const stock = document.querySelector('#next');
+const current = document.querySelector('#current');
+const preview = document.querySelector('#preview');
+const apply = document.querySelector('#apply');
+let published = 12;
+function render(applied = false) {
+  const next = stock.valueAsNumber;
+  current.textContent = published + (published === 1 ? ' unidad' : ' unidades');
+  apply.disabled = !stock.validity.valid || published === next;
+  if (!stock.validity.valid) preview.textContent = 'Ingresa un número entero entre 0 y 9999.';
+  else if (applied) preview.textContent = 'Simulación completada. Stock final de ' + current.textContent + '.';
+  else if (next === published) preview.textContent = 'El stock coincide. No hay cambios pendientes.';
+  else preview.textContent = 'Vista previa · De ' + published + ' a ' + next + (next === 1 ? ' unidad.' : ' unidades.');
+}
+stock.addEventListener('input', () => render());
+apply.addEventListener('click', () => {
+  if (!stock.validity.valid) return;
+  published = stock.valueAsNumber;
+  render(true);
+});
+document.querySelector('#reset').addEventListener('click', () => {
+  published = 12;
+  stock.value = '8';
+  render();
+});
+render();
+</script>
+</body>
+</html>
