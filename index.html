@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-p9dIZ5hwNfYIwDkhukEwyNkCHtHFcvUz6aXzzum9GEjMhA+YSlX48E6+u6DMd8CC' 'sha384-5mDum/QTC7MGBUhelnl4Z/Bi/wFV9JWMOJLxX70SjBfnMEsp56OGRbMDGlgjaAa8'; connect-src https://yzkgzjhbpzjspvfzkqkn.supabase.co http://127.0.0.1:48153; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-STYWz+N8dux3hB0PtbI03TTbkWQxhKE8XRuDq4u4j26nXVbJKmuy5C5tAAPMUeor' 'sha384-5mDum/QTC7MGBUhelnl4Z/Bi/wFV9JWMOJLxX70SjBfnMEsp56OGRbMDGlgjaAa8'; connect-src https://yzkgzjhbpzjspvfzkqkn.supabase.co http://127.0.0.1:48153; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
   <title>Conexión con Mercado Libre · Cuncuna</title>
   <style>
     *{box-sizing:border-box}
@@ -16,13 +16,14 @@
     article{border:1px solid #d9e4e9;background:white;border-radius:1.3rem;padding:clamp(1.4rem,5vw,2.5rem);box-shadow:0 12px 28px #193c530a}
     h1{font-size:clamp(1.6rem,5vw,2rem);line-height:1.14;letter-spacing:-.035em;margin:1.2rem 0 .85rem}
     p{color:#415b6d;margin:.7rem 0 .9rem}details{margin-top:1.4rem;border-top:1px solid #dae4e9;padding-top:1.1rem}
+    button,a{font:inherit;font-weight:600}button{background:#17496b;color:white;padding:.8rem 1.2rem;border:0;border-radius:.6rem;cursor:pointer}a{color:#17496b}#pairing{user-select:all;cursor:text}
     summary{cursor:pointer;font-weight:600}code{display:block;overflow-wrap:anywhere;padding:.6rem;background:#eff5f7;border-radius:.4rem}
     footer{font-size:.9rem;color:#506575;padding:1.2rem .6rem}
     .icon{width:3.6rem;height:3.6rem;border-radius:1rem;background:#ffe600;display:grid;place-items:center}
     [data-status=error] .icon{background:#ffdfd6}[data-status=ok] .icon{background:#acf2d4}
     [data-status=waiting] .icon{outline:3px solid #ffed5290;outline-offset:4px}
   </style>
-  <script defer src="hosted.js" integrity="sha384-p9dIZ5hwNfYIwDkhukEwyNkCHtHFcvUz6aXzzum9GEjMhA+YSlX48E6+u6DMd8CC"></script>
+  <script defer src="hosted.js" integrity="sha384-STYWz+N8dux3hB0PtbI03TTbkWQxhKE8XRuDq4u4j26nXVbJKmuy5C5tAAPMUeor"></script>
   <script defer src="relay.js" integrity="sha384-5mDum/QTC7MGBUhelnl4Z/Bi/wFV9JWMOJLxX70SjBfnMEsp56OGRbMDGlgjaAa8"></script>
 </head>
 <body>
@@ -31,14 +32,13 @@
     <article aria-live="polite">
       <div class="icon"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><rect x="6" y="13" width="20" height="15" rx="4"/><path d="M10 13V9a6 6 0 0 1 12 0v4M16 19v3"/></svg></div>
       <h1>Conexión de vendedor</h1>
-      <p id="detail">Para conectar tu cuenta, abre el enlace privado «Autorizar cuenta de vendedor» del último control de Mercado Libre en GitHub Actions.</p>
-      <details id="manual">
-        <summary>Inicié el acceso desde una terminal</summary>
-        <p>Solo si usaste el comando de autorización local, ejecuta en el mismo equipo</p>
-        <code>python -m mercadolibre auth-finish</code>
-        <p>Pega la dirección completa de esta pestaña en la entrada oculta del programa y verifica la conexión.</p>
-        <code>python -m mercadolibre check</code>
-      </details>
+      <p id="detail">Autoriza una vez la cuenta administradora de Mercado Libre Chile. Las renovaciones posteriores se ejecutan en GitHub Actions.</p>
+      <button type="button">Iniciar vinculación</button>
+      <div id="setup" hidden>
+        <code id="pairing"></code>
+        <p>Abre <a href="https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller.yml" rel="noopener noreferrer" target="_blank">GitHub Actions</a> y elige <strong>Run workflow</strong> en la rama <strong>main</strong>. Pega el identificador en <strong>Pairing ID</strong> y ejecuta el flujo.</p>
+        <p>Vuelve a esta pestaña y mantenla abierta. Se abrirá Mercado Libre para que autorices el acceso. El identificador vence en 15 minutos.</p>
+      </div>
     </article>
     <footer>No compartas esta dirección ni los códigos de autorización. Esta página nunca te pedirá una contraseña o un secreto de aplicación.</footer>
   </main>

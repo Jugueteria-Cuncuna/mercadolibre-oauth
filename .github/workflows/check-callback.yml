@@ -11,6 +11,11 @@ on:
     paths:
       - .github/workflows/check-callback.yml
   workflow_dispatch:
+    inputs:
+      app_only:
+        description: 'Test optional client_credentials grant (separate from seller OAuth)'
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -83,7 +88,7 @@ jobs:
     if: >-
       github.repository == 'Jugueteria-Cuncuna/mercadolibre-oauth' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.app_only))
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -123,5 +128,11 @@ jobs:
           elif data.get("error") == "invalid_client":
               raise SystemExit("Application credentials rejected. Check the secret for this App ID.")
           else:
-              raise SystemExit(f"App-only grant inconclusive (HTTP {status}). Check allowed grant types.")
+              labels = ("unsupported_grant_type", "invalid_grant", "invalid_scope", "invalid_request",
+                        "unauthorized_client", "unauthorized_application", "access_denied", "forbidden")
+              reason = data.get("error") if data.get("error") in labels else "unclassified"
+              if reason in ("unsupported_grant_type", "unauthorized_client", "invalid_grant", "invalid_request") and status == 400:
+                  print(f"::warning::App-only grant unavailable ({reason}). Verify seller OAuth separately.")
+              else:
+                  raise SystemExit(f"App-only grant inconclusive (HTTP {status}, {reason}). Check allowed grant types.")
           PY

@@ -1,0 +1,68 @@
+name: Mercado Libre seller connection
+on:
+  workflow_dispatch:
+    inputs:
+      pairing:
+        description: 'Pairing ID (public hash from the page, leave blank for a status check)'
+        required: false
+        type: string
+      replace:
+        description: 'Replace an existing grant after fresh seller consent'
+        type: boolean
+        default: false
+      pkce:
+        description: 'Use S256 if PKCE is enabled in DevCenter'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/seller.yml
+      - .github/oauth/**
+  pull_request:
+    paths:
+      - .github/workflows/seller.yml
+      - .github/oauth/**
+      - hosted.js
+      - index.html
+permissions: {}
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && github.ref || 'mlc-seller' }}
+  cancel-in-progress: false
+jobs:
+  tests:
+    name: Simulated seller authorization and renewal
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: node --test .github/oauth/test.mjs
+  seller:
+    name: Verify seller and renew when due
+    needs: tests
+    if: >-
+      github.repository == 'Jugueteria-Cuncuna/mercadolibre-oauth' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify hosted connection
+        env:
+          MELI_CLIENT_SECRET: ${{ secrets.MELI_CLIENT_SECRET }}
+          PAIRING: ${{ inputs.pairing }}
+          PKCE: ${{ inputs.pkce || vars.MELI_PKCE == 'true' }}
+          REPLACE: ${{ inputs.replace }}
+        run: node .github/oauth/seller.mjs
