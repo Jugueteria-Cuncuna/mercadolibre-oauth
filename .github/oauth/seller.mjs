@@ -54,7 +54,7 @@ export function relayClient(){
   };
 }
 
-export async function run({secret,pairing='',pkce=false,replace=false,relay=relayClient(),http=request,now=Date.now,sleep=delay}){
+export async function run({secret,pairing='',pkce=false,replace=false,fiveHourCheck=false,relay=relayClient(),http=request,now=Date.now,sleep=delay}){
   requireThat(tokenOK(secret),'Configure MELI_CLIENT_SECRET.');
   const first=await relay('read');
   const {seller}=first;
@@ -114,7 +114,10 @@ export async function run({secret,pairing='',pkce=false,replace=false,relay=rela
   const current=box.open(first.envelope);
   requireThat(!current.pending && tokenOK(current.access_token) && tokenOK(current.refresh_token) &&
     Number.isSafeInteger(current.expires),'Incomplete rotation. Reauthorize with a new pairing.');
-  if(current.expires>now()+7200000){
+  // Cover the next scheduled interval and 30 minutes of queueing. A duplicate
+  // check just after a six-hour grant was saved still reuses that grant.
+  const renewWithinMinutes=fiveHourCheck ? 5*60+30 : 120;
+  if(current.expires>now()+renewWithinMinutes*60_000){
     await verify(current);
     return 'verified';
   }
@@ -130,6 +133,7 @@ export async function run({secret,pairing='',pkce=false,replace=false,relay=rela
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const status=await run({secret:process.env.MELI_CLIENT_SECRET,pairing:process.env.PAIRING,
+      fiveHourCheck:process.env.FIVE_HOUR_CHECK==='true',
       pkce:process.env.PKCE==='true',replace:process.env.REPLACE==='true'});
     if(status==='pending'){
       console.log('::warning::Seller authorization pending. Open the callback page and pair once.');

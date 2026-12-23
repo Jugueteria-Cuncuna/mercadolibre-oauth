@@ -29,7 +29,7 @@ function setup(){
     rotations++;
     return {user_id:123,expires_in:21600,access_token:'access'+rotations,refresh_token:'refresh'+rotations};
   };
-  return {tick:time=>{clock=time;return run({secret,relay,http,now:()=>clock});},
+  return {tick:(time,fiveHourCheck=false)=>{clock=time;return run({secret,relay,http,fiveHourCheck,now:()=>clock});},
     counts:()=>({rotations,checks,version})};
 }
 test('48 hourly invocations reuse each saved grant and perform 12 one-time rotations',async()=>{
@@ -44,4 +44,21 @@ test('no early rotation or second rotation on a repeated check',async()=>{
   assert.equal(await f.tick(4*hour+1),'verified');
   assert.equal(await f.tick(9*hour),'renewed');
   assert.equal(f.counts().rotations,2);
+});
+
+test('five-hour checks rotate once per interval across midnight and reuse fresh grants',async()=>{
+  const f=setup();
+  for(let i=1;i<=12;i++){
+    const at=i*5*hour;
+    assert.equal(await f.tick(at,true),'renewed');
+    assert.equal(await f.tick(at+1000,true),'verified');
+  }
+  assert.deepEqual(f.counts(),{rotations:12,checks:24,version:25});
+});
+test('a grant issued between checks must last until the following check plus the buffer',async()=>{
+  const f=setup();
+  assert.equal(await f.tick(hour/2-1,true),'verified');
+  assert.equal(await f.tick(hour/2,true),'renewed');
+  assert.equal(await f.tick(5*hour,true),'renewed');
+  assert.equal(await f.tick(10*hour+hour/2,true),'renewed');
 });

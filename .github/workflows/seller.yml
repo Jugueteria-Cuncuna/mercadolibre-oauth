@@ -1,7 +1,12 @@
 name: Mercado Libre seller connection
+run-name: ${{ inputs.five_hour_check && 'Five-hour seller check' || github.event.head_commit.message || github.event.pull_request.title || 'Mercado Libre seller connection' }}
 on:
   workflow_dispatch:
     inputs:
+      five_hour_check:
+        description: 'Scheduled connection check only. Keep off for manual operations.'
+        type: boolean
+        default: false
       export_catalog:
         description: 'Export all listings without renewal. Product data and inventory visible in a public artifact for one day.'
         type: boolean
@@ -39,8 +44,7 @@ on:
         description: 'Use S256 if PKCE is enabled in DevCenter'
         type: boolean
         default: false
-  schedule:
-    - cron: '23 * * * *'
+  # The external timer dispatches every five elapsed hours, including across midnight.
   push:
     branches: [main]
     paths:
@@ -87,7 +91,7 @@ jobs:
     if: >-
       github.repository == 'Jugueteria-Cuncuna/mercadolibre-oauth' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -101,6 +105,7 @@ jobs:
       - name: Verify hosted connection
         env:
           MELI_CLIENT_SECRET: ${{ secrets.MELI_CLIENT_SECRET }}
+          FIVE_HOUR_CHECK: ${{ inputs.five_hour_check || false }}
           PAIRING: ${{ inputs.pairing }}
           PKCE: ${{ inputs.pkce || vars.MELI_PKCE == 'true' }}
           REPLACE: ${{ inputs.replace }}
@@ -108,6 +113,13 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
+            if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
+              echo "::error::Scheduled checks cannot be combined with other operations."
+              exit 1
+            fi
+            exec node .github/oauth/seller.mjs
+          fi
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             photo_request=$(node .github/products/photo-request.mjs --detect)
             if [[ "$photo_request" == "photo" ]]; then

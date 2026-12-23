@@ -6,7 +6,9 @@ const repo = 'Jugueteria-Cuncuna/mercadolibre-oauth';
 const base = 'https://api.github.com/repos/' + repo + '/actions/';
 const flow = 'workflows/465456823';
 const minute = 60_000;
-const events = ['workflow_dispatch','schedule','push'];
+const events = ['workflow_dispatch','push'];
+const deadlineMinutes = 5*60+30;
+const automatic = r => r.event==='workflow_dispatch' && r.display_title==='Five-hour seller check';
 const live = r => r.workflow_id === 465456823 && r.head_repository?.id === 1482649681 &&
   r.head_branch === 'main' && events.includes(r.event) && Number.isSafeInteger(r.id);
 const link = id => 'https://github.com/' + repo + '/actions/runs/' + id;
@@ -26,14 +28,14 @@ export function assess(workflow, runs, now, completedId) {
   if (stalled) return {error:'Seller check has stalled', id:stalled.id};
   if (!latest) return {error:'No completed seller check'};
   if (latest.conclusion !== 'success') return {error:'Latest seller check did not succeed', id:latest.id};
-  const scheduled = complete.find(r=>r.event==='schedule');
+  const scheduled = complete.find(automatic);
   if (scheduled && scheduled.conclusion!=='success')
     return {error:'Unsuccessful automatic check',id:scheduled.id};
   // Anchor the initial grace period to the first confirmed login, never a later manual run.
   const last = scheduled?.created_at || '2026-12-23T13:13:19Z';
   const age = now-Date.parse(last);
-  if (!Number.isFinite(age) || age>150*minute)
-    return {error:'No recent scheduled seller check within 150 minutes',id:scheduled?.id||latest.id};
+  if (!Number.isFinite(age) || age>deadlineMinutes*minute)
+    return {error:'No automatic seller check within '+deadlineMinutes+' minutes',id:scheduled?.id||latest.id};
   return {id:latest.id,scheduled:scheduled?.id};
 }
 

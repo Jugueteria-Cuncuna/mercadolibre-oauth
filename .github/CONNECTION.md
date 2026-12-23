@@ -11,7 +11,11 @@
 
 ## Verificación y recuperación
 
-El control horario se programa al minuto 23 UTC y puede retrasarse. Se puede ejecutar manualmente sin identificador. La prueba simulada no acredita una conexión real. Revisa el paso **Verify hosted connection**.
+La tarea **Mercado Libre seller check** de ChatGPT inicia un control cada cinco horas, incluso al cruzar la medianoche. Usa la conexión de GitHub para ejecutar `seller.yml` en `main` con `five_hour_check=true`. En Actions aparece como **Five-hour seller check** con el evento `workflow_dispatch`. Las credenciales de Mercado Libre permanecen en el flujo y el almacenamiento cifrado. Si se pausa la tarea o pierde acceso a GitHub, se detienen los controles automáticos.
+
+Para verificar la conexión manualmente, deja los valores por defecto y el identificador vacío. Reserva **Scheduled connection check only** para el temporizador. No se puede combinar con una vinculación, una exportación, una auditoría ni cambios de productos. Revisa el paso **Verify hosted connection** para confirmar el resultado real.
+
+**Connection watchdog** revisa cada ejecución y tiene un control horario de solo lectura al minuto 30 UTC. Avisa si el último control automático falló o si pasaron más de cinco horas y media sin uno. Las ejecuciones manuales normales y los cambios de archivos no reinician ese plazo. Si falta un control, comprueba el estado de la tarea y su acceso a GitHub antes de volver a vincular la cuenta.
 
 | Resultado | Significado |
 | --- | --- |
@@ -20,7 +24,7 @@ El control horario se programa al minuto 23 UTC y puede retrasarse. Se puede eje
 | verified | Se comprobó el acceso vigente con una lectura del perfil del vendedor. |
 | renewed | Se renovaron las credenciales, se confirmó la escritura y se validó el acceso renovado. |
 
-La renovación se ejecuta cuando quedan dos horas o menos. No canceles una renovación en curso. Si se perdió la respuesta durante la rotación, se revocó el permiso o cambió el secreto, inicia una vinculación nueva y marca la opción de reemplazo. No repitas una autorización anterior. El diagnóstico de credenciales de aplicación es independiente de la vinculación del vendedor. Un aviso de `unsupported_grant_type` indica que el proveedor no admite el flujo `client_credentials`. Usa el resultado de `seller.yml` para comprobar la conexión.
+El control automático renueva el acceso cuando quedan cinco horas y media o menos para cubrir el siguiente intervalo con 30 minutos de margen. En los controles manuales normales y los de código se mantienen las dos horas de margen. No canceles una renovación en curso. Si se perdió la respuesta durante la rotación, se revocó el permiso o cambió el secreto, inicia una vinculación nueva y marca la opción de reemplazo. No repitas una autorización anterior. El diagnóstico de credenciales de aplicación es independiente de la vinculación del vendedor. Un aviso de `unsupported_grant_type` indica que el proveedor no admite el flujo `client_credentials`. Usa el resultado de `seller.yml` para comprobar la conexión.
 
 ## Almacenamiento
 
@@ -36,7 +40,7 @@ En el [flujo del vendedor](https://github.com/Jugueteria-Cuncuna/mercadolibre-oa
 
 **El repositorio es público.** Cualquier persona con acceso de lectura y sesión en GitHub puede descargar el archivo durante su retención de un día. El artefacto `products-<ejecución>-<intento>` contiene `products.csv` para editar en una planilla y `products.jsonl` en texto plano con una línea por publicación, incluidos precios, cantidades, ventas y variaciones. No incluye el perfil del vendedor ni las credenciales.
 
-El proceso consulta el perfil y las publicaciones con GET, sin filtrar por estado. Comprueba la cuenta MLC, los identificadores únicos, la titularidad, la cantidad total y la versión de la conexión. No solicita ni guarda tokens nuevos. Si el acceso venció, espera al próximo control horario. Si la consulta quedó incompleta, repite la exportación. El archivo representa las publicaciones observadas durante el recorrido. Las cantidades pueden cambiar mientras se ejecuta.
+El proceso consulta el perfil y las publicaciones con GET, sin filtrar por estado. Comprueba la cuenta MLC, los identificadores únicos, la titularidad, la cantidad total y la versión de la conexión. No solicita ni guarda tokens nuevos. Si el acceso venció, espera al próximo control automático. Si la consulta quedó incompleta, repite la exportación. El archivo representa las publicaciones observadas durante el recorrido. Las cantidades pueden cambiar mientras se ejecuta.
 
 Para ejecutar las pruebas locales sin credenciales, usa `node --test .github/export/catalog.test.mjs`.
 

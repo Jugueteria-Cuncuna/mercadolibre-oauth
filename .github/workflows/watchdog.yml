@@ -5,7 +5,7 @@ on:
     branches: [main]
     types: [completed]
   schedule:
-    - cron: '54 * * * *'
+    - cron: '30 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -39,7 +39,7 @@ jobs:
       (github.event_name != 'workflow_run' ||
        (github.event.workflow_run.workflow_id == 465456823 &&
         github.event.workflow_run.head_repository.id == 1482649681 &&
-        contains(fromJSON('["schedule","workflow_dispatch","push"]'), github.event.workflow_run.event)))
+        contains(fromJSON('["workflow_dispatch","push"]'), github.event.workflow_run.event)))
     runs-on: ubuntu-latest
     timeout-minutes: 4
     permissions:
