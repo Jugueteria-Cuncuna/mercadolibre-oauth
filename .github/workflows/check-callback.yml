@@ -1,43 +1,127 @@
-name: Check static OAuth callback
+name: Verify OAuth callback and application
 on:
   pull_request:
-    paths: ['index.html', '.github/workflows/check-callback.yml']
+    paths:
+      - index.html
+      - hosted.js
+      - relay.js
+      - .github/workflows/check-callback.yml
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/check-callback.yml
   workflow_dispatch:
-permissions:
-  contents: read
+
+permissions: {}
+
 jobs:
-  test:
+  callback:
+    name: Check callback offline
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check callback with a synthetic URL
+      - name: Verify script integrity, referrer policy and handling of an unsolicited code
+        shell: bash
         run: |
           set -euo pipefail
-          google-chrome --headless --disable-gpu --disable-background-networking --dump-dom \
-            "file://$PWD/index.html?code=LOCAL_TEST_ONLY&state=placeholder" > "$RUNNER_TEMP/rendered.html"
-          python3 - "$RUNNER_TEMP/rendered.html" <<'PY'
+          node --check hosted.js
+          node --check relay.js
+          python3 -I -m http.server 8765 --bind 127.0.0.1 > /dev/null 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 5 --retry-connrefused --silent --fail http://127.0.0.1:8765/index.html >/dev/null
+          google-chrome --headless --disable-gpu --disable-background-networking \
+            --host-resolver-rules='MAP * ~NOTFOUND' --dump-dom \
+            "http://127.0.0.1:8765/index.html?code=LOCAL_TEST_ONLY&state=mlh_unsolicited" > "$RUNNER_TEMP/rendered.html"
+          python3 -I - "$RUNNER_TEMP/rendered.html" <<'PY'
+          import base64
+          import hashlib
+          import sys
           from html.parser import HTMLParser
           from pathlib import Path
-          import sys
 
           class Check(HTMLParser):
-              def handle_starttag(self, tag, attrs):
-                  assert tag not in {"script", "form", "input", "iframe", "object", "base"}, tag
-                  assert not any(k.startswith("on") or k in {"src", "href"} for k, _ in attrs)
-                  if tag == "meta":
-                      meta = dict(attrs)
-                      values[meta.get("name") or meta.get("http-equiv")] = meta.get("content")
+              def __init__(self):
+                  super().__init__()
+                  self.scripts = []
+                  self.meta = {}
 
-          values = {}
+              def handle_starttag(self, tag, attrs):
+                  a = dict(attrs)
+                  assert tag not in {"form", "input", "iframe", "object", "base", "embed"}
+                  assert not any(k.startswith("on") for k in a)
+                  if tag == "script":
+                      self.scripts.append((a.get("src"), a.get("integrity")))
+                  if tag == "meta":
+                      self.meta[a.get("name") or a.get("http-equiv")] = a.get("content")
+
+          check = Check()
           page = Path(sys.argv[1]).read_text(encoding="utf-8")
-          Check().feed(page)
+          check.feed(page)
           assert "LOCAL_TEST_ONLY" not in page
-          assert values["referrer"] == "no-referrer"
-          policy = values["Content-Security-Policy"]
+          assert 'data-status="error"' in page
+          assert check.meta["referrer"] == "no-referrer"
+          policy = check.meta["Content-Security-Policy"]
           assert "default-src 'none'" in policy and "form-action 'none'" in policy
-          for cmd in ["auth-start", "auth-finish", "check"]:
-              assert "python -m mercadolibre " + cmd in page
+          expected = []
+          for name in ("hosted.js", "relay.js"):
+              digest = hashlib.sha384(Path(name).read_bytes()).digest()
+              expected.append((name, "sha384-" + base64.b64encode(digest).decode()))
+          assert check.scripts == expected
+          scripts = "script-src " + " ".join(f"'{sri}'" for _, sri in expected)
+          assert [v.strip() for v in policy.split(";") if v.strip().startswith("script-src")] == [scripts]
+          PY
+
+  application:
+    name: Verify Mercado Libre application credentials
+    needs: callback
+    if: >-
+      github.repository == 'Jugueteria-Cuncuna/mercadolibre-oauth' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      # No checkout, third-party actions, outputs, artifacts or seller tokens.
+      - name: Check app grant and discard the response token
+        env:
+          MELI_CLIENT_ID: '345824660990592'
+          MELI_CLIENT_SECRET: ${{ secrets.MELI_CLIENT_SECRET }}
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import http.client
+          import json
+          import os
+          from urllib.parse import urlencode
+
+          secret = os.environ.pop("MELI_CLIENT_SECRET", "")
+          if not secret or not secret.isprintable() or secret.strip() != secret:
+              raise SystemExit("Missing or malformed MELI_CLIENT_SECRET in repository Actions secrets.")
+          form = urlencode(dict(grant_type="client_credentials",
+                                client_id=os.environ["MELI_CLIENT_ID"], client_secret=secret))
+          conn = http.client.HTTPSConnection("api.mercadolibre.com", timeout=20)
+          try:
+              conn.request("POST", "/oauth/token", form, {
+                  "Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"})
+              response = conn.getresponse()
+              status = response.status
+              data = json.loads(response.read(65536))
+          except (OSError, http.client.HTTPException, ValueError, RecursionError):
+              raise SystemExit("Could not verify the application. No token response was logged.") from None
+          finally:
+              conn.close()
+          if not isinstance(data, dict):
+              raise SystemExit("Unexpected token response.")
+          if status == 200 and isinstance(data.get("access_token"), str) and data["access_token"]:
+              print("Application authenticated. Seller consent and renewal are verified separately.")
+          elif data.get("error") == "invalid_client":
+              raise SystemExit("Application credentials rejected. Check the secret for this App ID.")
+          else:
+              raise SystemExit(f"App-only grant inconclusive (HTTP {status}). Check allowed grant types.")
           PY
