@@ -119,9 +119,6 @@ jobs:
             exec node .github/oauth/seller.mjs
           fi
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            if [[ "$GITHUB_RUN_ATTEMPT" == "1" ]] && git diff --name-only "${{ github.event.before }}" "$GITHUB_SHA" -- | grep -Fxq '.github/products/private-stock-readback-20261223.mjs' && test -f .github/products/private-stock-readback-20261223.mjs; then
-              exec node .github/products/private-stock-readback-20261223.mjs
-            fi
             photo_request=$(node .github/products/photo-request.mjs --detect)
             if [[ "$photo_request" == "photo" ]]; then
               exec node .github/products/photo-request.mjs
