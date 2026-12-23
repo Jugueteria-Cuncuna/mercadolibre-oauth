@@ -1,89 +1,93 @@
 "use strict";
 (async () => {
   const uri = "https://jugueteria-cuncuna.github.io/mercadolibre-oauth/";
-  const edge = "https://yzkgzjhbpzjspvfzkqkn.supabase.co/functions/v1/mlc-oauth";
-  const keyName = "mlc.oauth.once.v1";
+  const edge = "https://yzkgzjhbpzjspvfzkqkn.supabase.co/functions/v1/mlc-standalone";
+  const storage = "cuncuna.pair.v1";
   const params = new URLSearchParams(location.search);
-  const fragment = location.hash;
   const incoming = params.get("state") || "";
-  if (!fragment.startsWith("#hosted=") && !incoming.startsWith("mlh_")) return;
+  if (incoming.startsWith("mlc1_")) return;
   const title = document.querySelector("h1");
   const detail = document.querySelector("#detail");
-  const card = document.querySelector("article");
-  document.querySelector("#manual").hidden = true;
-  function show(heading, text, status="waiting") {
+  const button = document.querySelector("button");
+  const pairing = document.querySelector("#pairing");
+  const setup = document.querySelector("#setup");
+  function show(heading, text, status = "waiting") {
     title.textContent = heading;
     detail.textContent = text;
-    card.dataset.status = status;
+    document.querySelector("article").dataset.status = status;
   }
-  const sleep = ms => new Promise(done => setTimeout(done,ms));
-  const bytes = n => crypto.getRandomValues(new Uint8Array(n));
-  const hex = a => Array.from(a, x => x.toString(16).padStart(2,"0")).join("");
-  const pack = a => btoa(String.fromCharCode(...a)).replaceAll("+","-").replaceAll("/","_").replace(/=+$/,"");
-  const unpack = s => Uint8Array.from(atob(s.replaceAll("-","+").replaceAll("_","/")+"="), c=>c.charCodeAt(0));
-  const utf8 = s => new TextEncoder().encode(s);
+  function failed() {
+    sessionStorage.removeItem(storage);
+    setup.hidden = true;
+    button.hidden = false;
+    show("Conexión sin confirmar", "Revisa el último control en GitHub Actions antes de volver a intentar.", "error");
+  }
+  const hex = bytes => Array.from(new Uint8Array(bytes), x => x.toString(16).padStart(2, "0")).join("");
+  const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("/", "_").replaceAll("+", "-").replace(/=+$/, "");
+  const bytes = s => Uint8Array.from(atob(s.replaceAll("-", "+").replaceAll("_", "/")), x => x.charCodeAt(0));
+  const utf = s => new TextEncoder().encode(s);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   async function send(data) {
-    const response = await fetch(edge, {method:"POST",credentials:"omit",referrerPolicy:"no-referrer",
-      cache:"no-store", redirect:"error", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify(data), signal:AbortSignal.timeout(20000)});
+    const response = await fetch(edge, {method:"POST", credentials:"omit", redirect:"error",
+      cache:"no-store", referrerPolicy:"no-referrer", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(data), signal:AbortSignal.timeout(15000)});
     if (!response.ok) throw Error();
     return response.json();
   }
-  const errorText = "Abre el enlace privado del último control en GitHub. Si la aplicación cambió, revisa las credenciales en el repositorio.";
-  try {
-    history.replaceState(null,"",location.pathname);
-    if (location.href !== uri || window.self !== window.top) throw Error();
-    if (fragment) {
-      if (params.size || !/^#hosted=[A-Za-z0-9_-]{43}$/.test(fragment)) throw Error();
-      const seed = fragment.slice(8);
-      const browser = hex(bytes(32));
-      const gate = hex(new Uint8Array(await crypto.subtle.digest("SHA-256",unpack(seed))));
-      show("Preparando la conexión","Mantén esta pestaña abierta. GitHub verificará la solicitud en su próximo control horario y te llevará a Mercado Libre.");
-      await send({op:"begin",gate,browser});
-      const start = Date.now();
-      while (Date.now()-start < 2*60*60*1000) {
-        const r = await send({op:"status",browser});
-        if (r.phase === "waiting") { await sleep(14000); continue; }
-        if (r.phase !== "ready" || !/^mlh_[a-f0-9]{64}$/.test(r.state) || !/^[0-9]{1,25}$/.test(r.app)) throw Error();
-        const auth = new URL("https://auth.mercadolibre.cl/authorization");
-        const fields = {response_type:"code", client_id:r.app, redirect_uri:uri, state:r.state};
-        if (r.challenge) {
-          if (!/^[A-Za-z0-9_-]{43}$/.test(r.challenge)) throw Error();
-          fields.code_challenge = r.challenge;
-          fields.code_challenge_method = "S256";
-        }
-        auth.search = new URLSearchParams(fields);
-        sessionStorage.setItem(keyName, JSON.stringify({seed,browser,state:r.state,app:r.app,at:Date.now()}));
-        location.replace(auth.href);
-        return;
+  async function begin() {
+    if (window.top !== window.self || location.href !== uri) throw Error();
+    button.hidden = true;
+    const proof = hex(crypto.getRandomValues(new Uint8Array(32)));
+    pairing.textContent = hex(await crypto.subtle.digest("SHA-256", utf(proof)));
+    setup.hidden = false;
+    show("Vincular cuenta", "Copia este identificador de vinculación. Solo sirve para iniciar esta sesión.");
+    const end = Date.now() + 900000;
+    while (Date.now() < end) {
+      await sleep(5000);
+      const r = await send({op:"status", proof});
+      if (r.phase === "waiting") continue;
+      if (r.phase !== "ready" || !/^[a-f0-9]{64}$/.test(r.state)) throw Error();
+      const state = "mlh_" + r.state;
+      const auth = new URL("https://auth.mercadolibre.cl/authorization");
+      auth.search = new URLSearchParams({response_type:"code", client_id:"345824660990592", redirect_uri:uri, state});
+      if (r.challenge) {
+        auth.searchParams.set("code_challenge", r.challenge);
+        auth.searchParams.set("code_challenge_method", "S256");
       }
-      throw Error();
-    }
-    const saved = JSON.parse(sessionStorage.getItem(keyName));
-    if (!saved || params.getAll("state").length !== 1 || incoming !== saved.state ||
-        Date.now() - saved.at > 480000 || Date.now() < saved.at) throw Error();
-    sessionStorage.removeItem(keyName);
-    const {browser,state,seed,app} = saved;
-    if (params.has("error") && !params.has("code")) {
-      await send({op:"submit",browser,state,cancel:true});
-      return show("Autorización cancelada","La conexión anterior se conserva. Puedes cerrar esta pestaña.","error");
-    }
-    const code = params.get("code");
-    if (params.has("error") || params.getAll("code").length !== 1 || !/^[A-Za-z0-9_.~-]{1,2048}$/.test(code)) throw Error();
-    show("Verificando la cuenta","GitHub está comprobando la cuenta vendedora de Chile y guardando la conexión cifrada.");
-    const key = await crypto.subtle.importKey("raw",unpack(seed),"AES-GCM",false,["encrypt"]);
-    const iv = bytes(12);
-    const ciphertext = await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:utf8(state+"|"+app+"|"+uri)},key,utf8(code));
-    const sealed = pack(new Uint8Array([...iv,...new Uint8Array(ciphertext)]));
-    await send({op:"submit",browser,state,sealed});
-    for (let i=0;i<75;i++) {
-      await sleep(2500);
-      const r = await send({op:"status",browser});
-      if (r.phase === "connected") return show("Cuenta conectada","GitHub verificó al vendedor y guardó la conexión. La renovación es automática. Puedes cerrar esta pestaña.","ok");
-      if (!["processing","received"].includes(r.phase)) throw Error();
+      sessionStorage.setItem(storage, JSON.stringify({state, key:r.key, proof, expires:Date.now()+600000}));
+      location.replace(auth.href);
+      return;
     }
     throw Error();
-  } catch {
-    show("No se pudo confirmar la conexión",errorText,"error");
   }
+  button.addEventListener("click", () => begin().catch(failed));
+  if (!location.search && !location.hash) return;
+  try {
+    const fragment = location.hash;
+    history.replaceState(null, "", location.pathname);
+    if (location.href !== uri || window.top !== window.self || fragment || params.has("error") ||
+        params.getAll("state").length !== 1 || params.getAll("code").length !== 1) throw Error();
+    const session = JSON.parse(sessionStorage.getItem(storage));
+    sessionStorage.removeItem(storage);
+    const code = params.get("code");
+    if (!session || session.state !== incoming || Date.now() >= session.expires ||
+        !/^mlh_[a-f0-9]{64}$/.test(incoming) || !/^[A-Za-z0-9._-]{1,440}$/.test(code)) throw Error();
+    button.hidden = true;
+    show("Verificando vendedor", "Mantén abierta esta pestaña hasta recibir la confirmación.");
+    const state = incoming.slice(4);
+    const key = await crypto.subtle.importKey("spki", bytes(session.key), {name:"RSA-OAEP",hash:"SHA-256"}, false, ["encrypt"]);
+    const packet = encode(await crypto.subtle.encrypt({name:"RSA-OAEP",label:utf(state)}, key, utf(code)));
+    const proof = session.proof;
+    await send({op:"submit", state, proof, packet});
+    for (let i=0; i<55; i++) {
+      await sleep(2000);
+      const result = await send({op:"status", proof});
+      if (result.phase === "connected") {
+        show("Cuenta conectada", "GitHub verificó al vendedor y guardó los tokens cifrados. La renovación está programada.", "ok");
+        return;
+      }
+      if (!["sent","claimed"].includes(result.phase)) throw Error();
+    }
+    throw Error();
+  } catch { failed(); }
 })();
