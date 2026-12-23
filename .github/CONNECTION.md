@@ -11,11 +11,13 @@
 
 ## Verificación y recuperación
 
-La tarea **Mercado Libre seller check** de ChatGPT inicia un control cada cinco horas, incluso al cruzar la medianoche. Usa la conexión de GitHub para ejecutar `seller.yml` en `main` con `five_hour_check=true`. En Actions aparece como **Five-hour seller check** con el evento `workflow_dispatch`. Las credenciales de Mercado Libre permanecen en el flujo y el almacenamiento cifrado. Si se pausa la tarea o pierde acceso a GitHub, se detienen los controles automáticos.
+[Seller renewal timer](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller-clock.yml) usa solo GitHub Actions. Cada diez minutos consulta el historial de ejecuciones de GitHub. Si falta el control del intervalo de cinco horas actual, inicia `seller.yml` en `main` con `five_hour_check=true`. Solo este control accede a la conexión del vendedor. En Actions aparece como **Five-hour seller check** con el evento `workflow_dispatch`.
+
+Los intervalos de cinco horas parten de la renovación del 23 de diciembre de 2026 a las 16:58 UTC y continúan al cruzar la medianoche. El temporizador recupera un inicio omitido en el siguiente control de GitHub. Nunca repite un intento fallido del mismo intervalo. El temporizador no recibe credenciales de Mercado Libre. Usa el permiso temporal `actions: write` únicamente en el trabajo que inicia el control.
 
 Para verificar la conexión manualmente, deja los valores por defecto y el identificador vacío. Reserva **Scheduled connection check only** para el temporizador. No se puede combinar con una vinculación, una exportación, una auditoría ni cambios de productos. Revisa el paso **Verify hosted connection** para confirmar el resultado real.
 
-**Connection watchdog** revisa cada ejecución y tiene un control horario de solo lectura al minuto 30 UTC. Avisa si el último control automático falló o si pasaron más de cinco horas y media sin uno. Las ejecuciones manuales normales y los cambios de archivos no reinician ese plazo. Si falta un control, comprueba el estado de la tarea y su acceso a GitHub antes de volver a vincular la cuenta.
+**Connection watchdog** revisa cada ejecución y tiene un control horario de solo lectura al minuto 30 UTC. Avisa si el último control automático falló o si pasaron más de cinco horas y media sin uno. Las ejecuciones manuales normales y los cambios de archivos no reinician ese plazo. Si falta un control, revisa **Seller renewal timer** y ejecuta **Run workflow** en ese temporizador para comprobar si corresponde iniciar el control. GitHub puede retrasar u omitir ejecuciones programadas. Si el repositorio público pasa 60 días sin actividad, revisa que los flujos programados sigan habilitados.
 
 | Resultado | Significado |
 | --- | --- |

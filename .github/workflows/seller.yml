@@ -44,7 +44,7 @@ on:
         description: 'Use S256 if PKCE is enabled in DevCenter'
         type: boolean
         default: false
-  # The external timer dispatches every five elapsed hours, including across midnight.
+  # seller-clock.yml dispatches every five elapsed hours, including across midnight.
   push:
     branches: [main]
     paths:

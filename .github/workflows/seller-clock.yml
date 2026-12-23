@@ -1,0 +1,51 @@
+name: Seller renewal timer
+on:
+  schedule:
+    # Check every 10 minutes for a missed dispatch. Five-hour windows open at :58 UTC.
+    - cron: '8,18,28,38,48,58 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/seller-clock.yml
+      - .github/monitor/clock.mjs
+
+permissions: {}
+concurrency:
+  group: seller-renewal-timer
+  cancel-in-progress: false
+
+jobs:
+  clock:
+    if: github.repository == 'Jugueteria-Cuncuna/mercadolibre-oauth' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      due: ${{ steps.timer.outputs.due }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/monitor
+      - id: timer
+        name: Check the current five-hour window
+        env:
+          GH_READ: ${{ github.token }}
+        run: node .github/monitor/clock.mjs
+
+  dispatch:
+    needs: clock
+    if: needs.clock.outputs.due == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      # No checkout, seller credentials, product inputs or long-lived tokens.
+      - name: Start only the scheduled seller check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run seller.yml --repo Jugueteria-Cuncuna/mercadolibre-oauth --ref main -f five_hour_check=true

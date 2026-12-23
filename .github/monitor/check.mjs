@@ -4,12 +4,13 @@ import {setTimeout as wait} from 'node:timers/promises';
 
 const repo = 'Jugueteria-Cuncuna/mercadolibre-oauth';
 const base = 'https://api.github.com/repos/' + repo + '/actions/';
-const flow = 'workflows/465456823';
+export const flow = 'workflows/465456823';
 const minute = 60_000;
 const events = ['workflow_dispatch','push'];
-const deadlineMinutes = 5*60+30;
-const automatic = r => r.event==='workflow_dispatch' && r.display_title==='Five-hour seller check';
-const live = r => r.workflow_id === 465456823 && r.head_repository?.id === 1482649681 &&
+export const intervalMinutes = 5*60;
+const deadlineMinutes = intervalMinutes+30;
+export const automatic = r => r.event==='workflow_dispatch' && r.display_title==='Five-hour seller check';
+export const live = r => r.workflow_id === 465456823 && r.head_repository?.id === 1482649681 &&
   r.head_branch === 'main' && events.includes(r.event) && Number.isSafeInteger(r.id);
 const link = id => 'https://github.com/' + repo + '/actions/runs/' + id;
 
@@ -45,7 +46,7 @@ export function classify(jobs) {
   return job?.conclusion==='success' && step?.conclusion==='success';
 }
 
-async function get(path) {
+export async function get(path) {
   // Fixed GitHub origin and read-only metadata. Never fetch artifacts, token contents or job logs.
   for(let attempt=0;attempt<3;attempt++){
     try {
