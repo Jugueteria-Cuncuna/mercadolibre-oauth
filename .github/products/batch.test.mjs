@@ -123,3 +123,50 @@ test('CSV export neutralizes spreadsheet formulas and preserves zeros',t=>{
 test('one-line web form supports literal line breaks',()=>{
   assert.equal(parseCSV('prices',inputCSV('id;new_price\\nMLC1;1200'))[0].values.new_price,'1200');
 });
+
+function managed(op) {
+  const f=fixture(op);
+  const loc={store_id:'17',network_node_id:'CLP1',type:'seller_warehouse',quantity:12};
+  f.locations=[loc,{...loc,store_id:'18',network_node_id:'CLP2',quantity:3}];
+  f.version='9912345678901234567';
+  f.hook=(u,o)=>{
+    if(u.pathname==='/users/me')return Response.json({id:987,site_id:'MLC',tags:['warehouse_management']});
+    if(u.pathname==='/users/987/stores/search')return Response.json({paging:{total:1},results:[
+      {user_id:'987',status:'active',tags:['stock_location'],id:'17',network_node_id:'CLP1'}]});
+    if(u.pathname==='/user-products/MLCU1/stock')return Response.json({id:'MLCU1',user_id:987,locations:f.locations},
+      {headers:{'x-version':f.version}});
+    if(o.method==='PUT')f.submittedVersion=o.headers['x-version'];
+  };
+  return f;
+}
+test('warehouse import resolves seller warehouse IDs, omits direct item stock',async()=>{
+  const f=managed('import');
+  const preview=await batch(f);
+  assert.equal(preview.writes,0);
+  await batch({...f,dryRun:false,confirmation:'APPLY '+preview.digest});
+  const call=f.calls.at(-1);
+  assert.equal(call.path,'/items/multiwarehouse');
+  assert.equal(call.body.available_quantity,undefined);
+  assert.deepEqual(call.body.stock_locations,[{store_id:'17',network_node_id:'CLP1',quantity:4}]);
+});
+test('warehouse inventory preserves siblings and exact x-version including large numbers',async()=>{
+  const f=managed('inventory');
+  await assert.rejects(batch(f),/Multiple seller warehouses/);
+  f.csv='id,new_quantity,store_id\nMLC123,0,17';
+  const preview=await batch(f);
+  assert.equal(preview.writes,0);
+  await batch({...f,dryRun:false,confirmation:'APPLY '+preview.digest});
+  const call=f.calls.at(-1);
+  assert.equal(call.path,'/user-products/MLCU1/stock/type/seller_warehouse');
+  assert.equal(f.submittedVersion,f.version);
+  assert.deepEqual(call.body.locations,[{store_id:'17',network_node_id:'CLP1',quantity:0},
+    {store_id:'18',network_node_id:'CLP2',quantity:3}]);
+});
+test('changed stock version invalidates prior approval',async()=>{
+  const f=managed('inventory');
+  f.locations.pop();
+  const preview=await batch(f);
+  f.version='9912345678901234568';
+  await assert.rejects(batch({...f,dryRun:false,confirmation:'APPLY '+preview.digest}),/Preview again/);
+  assert.ok(f.calls.every(c=>c.method==='GET'));
+});

@@ -1,1 +1,1 @@
-family_name;category_id;price;available_quantity;picture_url;brand;sku;gtin;condition;listing_type_id;attributes_json
+family_name;category_id;price;available_quantity;picture_url;brand;sku;gtin;store_id;condition;listing_type_id;attributes_json

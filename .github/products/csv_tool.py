@@ -11,11 +11,11 @@ EDIT = {
     "prices": ["new_price"],
     "update": ["new_status", "new_family_name", "new_description"],
 }
-HEADERS = ["id", "sku", "title", "available_quantity", "new_quantity", "price", "new_price",
+HEADERS = ["id", "sku", "title", "available_quantity", "new_quantity", "store_id", "price", "new_price",
            "status", "new_status", "family_name", "new_family_name", "new_description",
            "user_product_id", "category_id", "currency_id", "sold_quantity", "permalink"]
 CREATE = ["family_name", "category_id", "price", "available_quantity", "picture_url", "brand",
-          "sku", "gtin", "condition", "listing_type_id", "attributes_json"]
+          "sku", "gtin", "store_id", "condition", "listing_type_id", "attributes_json"]
 
 
 def protect(value):
@@ -65,6 +65,8 @@ def parse(operation, text):
             if not changes:
                 continue
             values = {"id": values.get("id", ""), **changes}
+            if operation == "inventory" and "store_id" in header:
+                values["store_id"] = cells[header.index("store_id")].strip()
             old = {"inventory": "available_quantity", "prices": "price"}.get(operation)
             if old and old in header:
                 values[old] = cells[header.index(old)].strip()

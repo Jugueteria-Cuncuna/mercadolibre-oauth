@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pathToFileURL, fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
+import {selectWarehouse, stores, warehouseStock} from './warehouse.mjs';
 import {cipher, relayClient} from '../oauth/seller.mjs';
 
 const api = 'https://api.mercadolibre.com';
@@ -88,11 +89,11 @@ async function automatedPrices(get, seller) {
 async function plan(op, rows, seller, me, get) {
   const seen = new Set(), pools = new Set(), skus = new Set(), categories = new Map(), planned = [];
   const blocked = op==='prices' ? await automatedPrices(get,seller) : null;
-  if (op==='inventory' || op==='import') {
-    check(!me.tags?.includes('warehouse_management'), 'Use a warehouse-specific stock tool for this seller.');
-  }
+  const managed=me.tags?.includes('warehouse_management');
+  const warehouses=managed && op==='import' ? await stores(seller,get,check) : null;
   for (const {record,values:row} of rows) {
     try {
+      check(!row.store_id || managed, 'Unexpected store_id for a single-address seller.');
       if (op==='import') {
         const body = creation(row);
         const key = fingerprint(body);
@@ -105,7 +106,12 @@ async function plan(op, rows, seller, me, get) {
           !category.children_categories?.length, 'Use a valid leaf category that accepts listings.');
         check(!category.settings?.max_title_length || body.family_name.length<=category.settings.max_title_length,
           'Family name exceeds category limit.');
-        planned.push({record,method:'POST',path:'/items',body});
+        if (managed) {
+          const warehouse=selectWarehouse(warehouses,row.store_id,check);
+          body.stock_locations=[{...warehouse,quantity:body.available_quantity}];
+          delete body.available_quantity;
+        }
+        planned.push({record,method:'POST',path:managed?'/items/multiwarehouse':'/items',body});
         continue;
       }
 
@@ -127,7 +133,13 @@ async function plan(op, rows, seller, me, get) {
         before.available_quantity = item.available_quantity;
         check(row.available_quantity===undefined || integer(row.available_quantity)===item.available_quantity,
           'Current stock differs from CSV. Export again.');
-        body.available_quantity = integer(row.new_quantity);
+        const quantity=integer(row.new_quantity);
+        if (managed) {
+          const stock=await warehouseStock(item,seller,row.store_id,quantity,get,check);
+          if (stock) planned.push({record,method:'PUT',...stock});
+          continue;
+        }
+        body.available_quantity = quantity;
       } else if (op==='prices') {
         check(!blocked.has(id) && item.currency_id==='CLP' && !item.variations?.length,
           'Automated, non-CLP or variant price cannot be changed here.');
@@ -173,20 +185,24 @@ export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='
     'Incomplete seller connection.');
   check(![token,secret,grant.refresh_token,envelope].some(s=>s && csv.includes(s)), 'Credential in CSV.');
   let reads=0, writes=0, approved=false;
-  async function request(path,method='GET',body) {
+  async function request(path,method='GET',body,stockVersion,includeVersion=false) {
     check(grant.expires>now()+15000, 'Token expired or expiring. No renewal attempted.');
     const opts={method, redirect:'error', signal:AbortSignal.timeout(20000), headers:{Authorization:'Bearer '+token}};
     if (method==='GET') reads++;
     else {
-      check(!dryRun && approved && ((method==='POST' && path==='/items') ||
-        (method==='PUT' && /^\/items\/MLC\d+(?:\/description)?$/.test(path))), 'Write denied.');
+      check(!dryRun && approved && ((method==='POST' && ['/items','/items/multiwarehouse'].includes(path)) ||
+        (method==='PUT' && /^\/items\/MLC\d+(?:\/description)?$/.test(path)) ||
+        (method==='PUT' && /^\/user-products\/MLCU\d+\/stock\/type\/seller_warehouse$/.test(path) &&
+          typeof stockVersion==='string' && /^\d+$/.test(stockVersion))), 'Write denied.');
+      if (stockVersion) opts.headers['x-version']=stockVersion;
       opts.headers['Content-Type']='application/json';
       opts.body=JSON.stringify(body);
       writes++;
     }
     const response=await http(api+path,opts);
     check(response.ok, method+' failed with HTTP '+response.status+'.');
-    return response.status===204 ? {} : response.json();
+    const data=response.status===204 ? {} : await response.json();
+    return includeVersion ? {data,version:response.headers.get('x-version')} : data;
   }
   async function unchanged() {
     const last=await relay('read');
@@ -194,7 +210,7 @@ export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='
   }
   const me=await request('/users/me');
   check(String(me.id)===seller && me.site_id==='MLC', 'Unexpected seller or site.');
-  const plans=await plan(op,rows,seller,me,path=>request(path));
+  const plans=await plan(op,rows,seller,me,(path,version=false)=>request(path,'GET',undefined,undefined,version));
   await unchanged();
   const digest=fingerprint({seller,op,plans,rows});
   if (dryRun) {
@@ -208,7 +224,7 @@ export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='
     approved=true;
     for (const p of plans) {
       try {
-        const result=await request(p.path,p.method,p.body);
+        const result=await request(p.path,p.method,p.body,p.version);
         check(!result?.warning && !result?.warnings?.length, 'API warning.');
         if (p.method==='POST') check(/^MLC\d+$/.test(result.id) && String(result.seller_id)===seller, 'Unconfirmed creation.');
         if (op==='prices') check(result.price===p.body.price,'Unconfirmed price.');
