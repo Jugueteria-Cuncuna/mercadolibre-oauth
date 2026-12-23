@@ -16,6 +16,7 @@ const fixture=()=>{
     if(op==='read')return {seller,version,envelope};
     if(op==='save'){
       assert.equal(b.version,version);
+      assert.match(b.envelope,/^[a-zA-Z0-9_-]{60,12000}$/);
       assert.ok(!b.envelope.includes('test-'));
       envelope=b.envelope;
       return {version:++version};
@@ -41,7 +42,7 @@ const fixture=()=>{
       return grant(1);
     }
     assert.equal(data.refresh_token,'test-refresh-1');
-    assert.deepEqual(box.open(envelope),{pending:true});
+    assert.deepEqual(box.open(envelope),{pending:true,startedAt:clock});
     return grant(2);
   }};
   return {options,requests,get session(){return session;},get done(){return done;},

@@ -122,7 +122,7 @@ export async function run({secret,pairing='',pkce=false,replace=false,fiveHourCh
     return 'verified';
   }
   // Persist a one-use marker BEFORE the POST. Never retry an uncertain rotation.
-  await save({pending:true});
+  await save({pending:true,startedAt:now()});
   const next=await exchange({grant_type:'refresh_token',refresh_token:current.refresh_token});
   requireThat(next.refresh_token!==current.refresh_token,'Refresh token did not rotate.');
   const saved=await save(next);

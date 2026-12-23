@@ -52,3 +52,23 @@ assert.equal((await send('read')).envelope,envelope);
 await send('finish',{ok:true});
 assert.equal((await send('status',{proof},false)).phase,'connected');
 console.log('Relay handshake, access controls, replay and version conflict passed');
+
+// Exercise the production worker against the actual relay validation rules.
+const {cipher,run}=await import('../oauth/seller.mjs');
+const secret='synthetic-key', box=cipher(secret,db.seller);
+const now=()=>1700000000000;
+const grant={access_token:'access0',refresh_token:'refresh0',expires:now()+3*3600000};
+await send('save',{envelope:box.seal(grant),version:db.version});
+let exchanges=0;
+const http=async url=>{
+  if(url.endsWith('/users/me'))return {id:123,site_id:'MLC'};
+  assert.equal(url,'https://api.mercadolibre.com/oauth/token');
+  assert.deepEqual(box.open(db.envelope),{pending:true,startedAt:now()});
+  exchanges++;
+  return {user_id:123,access_token:'access1',refresh_token:'refresh1',expires_in:21600};
+};
+const options={secret,now,http,relay:send,fiveHourCheck:true};
+assert.equal(await run(options),'renewed');
+assert.equal(await run(options),'verified');
+assert.equal(exchanges,1);
+console.log('Relay accepted the renewal marker and the next check reused the saved grant');

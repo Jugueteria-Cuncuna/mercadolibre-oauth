@@ -25,7 +25,7 @@ function setup(){
     assert.equal(o.body.get('grant_type'),'refresh_token');
     assert.equal(o.body.get('refresh_token'),'refresh'+rotations);
     assert.equal(o.body.get('client_secret'),secret);
-    assert.deepEqual(box.open(envelope),{pending:true});
+    assert.deepEqual(box.open(envelope),{pending:true,startedAt:clock});
     rotations++;
     return {user_id:123,expires_in:21600,access_token:'access'+rotations,refresh_token:'refresh'+rotations};
   };
