@@ -8,8 +8,8 @@ import {selectWarehouse, stores, warehouseStock} from './warehouse.mjs';
 import {cipher, relayClient} from '../oauth/seller.mjs';
 
 const api = 'https://api.mercadolibre.com';
-const operations = ['import', 'inventory', 'prices', 'update'];
-class Problem extends Error {}
+const operations = ['import', 'inventory', 'prices', 'update', 'pictures'];
+export class Problem extends Error {}
 function check(ok, message) { if (!ok) throw new Problem(message); }
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
@@ -86,7 +86,52 @@ async function automatedPrices(get, seller) {
   }
 }
 
-async function plan(op, rows, seller, me, get) {
+const catalogPhotoHosts = new Set(['yek5shop.sirv.com', 'zayndrm.sirv.com', 'ik.imagekit.io']);
+const pictureId = /^[a-zA-Z0-9_-]{1,100}$/;
+function galleryIDs(item) {
+  check(Array.isArray(item.pictures) && item.pictures.length>0 &&
+    item.pictures.every(p=>p && typeof p.id==='string' && pictureId.test(p.id)),
+    'Invalid current gallery.');
+  const ids = item.pictures.map(p=>p.id);
+  check(new Set(ids).size===ids.length,'Duplicate photo IDs.');
+  return ids;
+}
+async function photoDigest(source,mediaHttp) {
+  let url;
+  try { url = new URL(source); } catch { throw new Problem('Invalid picture URL.'); }
+  check(url.protocol==='https:' && catalogPhotoHosts.has(url.hostname) && !url.username && !url.password &&
+    !url.port && !url.search && !url.hash && /\.jpe?g$/i.test(url.pathname) &&
+    (url.hostname!=='ik.imagekit.io'||url.pathname.startsWith('/6hepxee400/')),
+    'Use a versioned HTTPS JPG from a catalog host.');
+  const r=await mediaHttp(url.href,{method:'GET',redirect:'error',signal:AbortSignal.timeout(20000),headers:{Accept:'image/jpeg'}});
+  check(r.ok && /^image\/jpeg(?:;|$)/i.test(r.headers.get('content-type')||''), 'Photo not an accessible JPEG.');
+  check(Number(r.headers.get('content-length')||0)<=2000000,'Photo exceeds 2 MB.');
+  const parts=[];let size=0;
+  for await (const part of r.body) {
+    size+=part.length;check(size<=2000000,'Photo exceeds 2 MB.');parts.push(Buffer.from(part));
+  }
+  const raw=Buffer.concat(parts);
+  check(raw.length>=12 && raw.readUInt16BE(0)===0xffd8,'Invalid JPEG header.');
+  // Inspect SOF marker dimensions without decoding or changing pixels.
+  let width=0,height=0;
+  for(let i=2;i+7<raw.length;){
+    check(raw[i++]===0xff,'Invalid JPEG marker.');
+    while(raw[i]===0xff)i++;
+    const marker=raw[i++];
+    if(marker===0xda || marker===0xd9)break;
+    check(i+2<=raw.length,'Truncated JPEG segment.');
+    const len=raw.readUInt16BE(i);
+    check(len>=2 && i+len<=raw.length,'Truncated JPEG segment.');
+    if([0xc0,0xc1,0xc2].includes(marker)){
+      check(len>=8,'Invalid JPEG dimensions.');
+      height=raw.readUInt16BE(i+3);width=raw.readUInt16BE(i+5);break;
+    }
+    i+=len;
+  }
+  check(width===height && width>=500 && width<=2200, 'Use a square JPEG, 500–2200 px.');
+  return createHash('sha256').update(raw).digest('hex');
+}
+async function plan(op, rows, seller, me, get, mediaHttp) {
   const seen = new Set(), pools = new Set(), skus = new Set(), categories = new Map(), planned = [];
   const blocked = op==='prices' ? await automatedPrices(get,seller) : null;
   const managed=me.tags?.includes('warehouse_management');
@@ -146,6 +191,26 @@ async function plan(op, rows, seller, me, get) {
         before.price = item.price;
         check(row.price===undefined || integer(row.price,1)===item.price, 'Current price differs from CSV. Export again.');
         body.price = integer(row.new_price,1);
+      } else if (op==='pictures') {
+        check(row.sku && Array.isArray(item.attributes) &&
+          item.attributes.filter(a=>a.id==='SELLER_SKU').length===1 &&
+          item.attributes.find(a=>a.id==='SELLER_SKU').value_name===row.sku,
+          'Seller SKU mismatch.');
+        check(item.catalog_listing===false && !item.catalog_product_id && !item.variations?.length,
+          'Catalog or variation images require explicit management.');
+        const ids=galleryIDs(item);
+        check(ids[0]===row.expected_primary_id,'Primary photo changed. Export again.');
+        if (item.user_product_id) {
+          check(/^MLCU\d+$/.test(item.user_product_id),'Unexpected user product ID.');
+          const siblings=await get('/users/'+seller+'/items/search?user_product_id='+item.user_product_id+'&limit=50');
+          check(siblings?.paging?.total===1 && Array.isArray(siblings.results) &&
+            siblings.results.length===1 && siblings.results[0]===id,
+            'Shared user product. No photo write.');
+        }
+        before.picture_ids=ids;
+        before.price=item.price;before.available_quantity=item.available_quantity;
+        before.source_sha256=await photoDigest(row.new_primary_picture_url,mediaHttp);
+        body.pictures=[{source:row.new_primary_picture_url},...ids.slice(1).map(id=>({id}))];
       } else if (row.new_description) {
         check(!row.new_status && !row.new_family_name, 'Send a description separately from item edits.');
         path += '/description';
@@ -172,10 +237,11 @@ async function plan(op, rows, seller, me, get) {
 }
 
 export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='1',
-  relay=relayClient(),http=fetch,now=Date.now,log=console.log}) {
+  relay=relayClient(),http=fetch,mediaHttp=fetch,now=Date.now,log=console.log}) {
   check(typeof dryRun==='boolean' && (dryRun ? !confirmation : attempt==='1' && /^APPLY [a-f0-9]{64}$/.test(confirmation)),
     'Preview first. Live writes require the exact preview confirmation on the first attempt.');
   const rows = parseCSV(op,csv);
+  check(op!=='pictures' || rows.length===1,'One reviewed listing per photo update.');
   const first = await relay('read');
   const {seller,envelope,version} = first;
   check(typeof seller==='string' && /^\d+$/.test(seller) && envelope && Number.isSafeInteger(version), 'Missing connection.');
@@ -210,7 +276,7 @@ export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='
   }
   const me=await request('/users/me');
   check(String(me.id)===seller && me.site_id==='MLC', 'Unexpected seller or site.');
-  const plans=await plan(op,rows,seller,me,(path,version=false)=>request(path,'GET',undefined,undefined,version));
+  const plans=await plan(op,rows,seller,me,(path,version=false)=>request(path,'GET',undefined,undefined,version),mediaHttp);
   await unchanged();
   const digest=fingerprint({seller,op,plans,rows});
   if (dryRun) {
@@ -228,6 +294,22 @@ export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='
         check(!result?.warning && !result?.warnings?.length, 'API warning.');
         if (p.method==='POST') check(/^MLC\d+$/.test(result.id) && String(result.seller_id)===seller, 'Unconfirmed creation.');
         if (op==='prices') check(result.price===p.body.price,'Unconfirmed price.');
+        if (op==='pictures') {
+          log('Accepted primary picture request.');
+          const expectedId=result?.pictures?.[0]?.id;
+          const actual=await request(p.path);
+          const ids=galleryIDs(actual);
+          check(actual.id===p.path.split('/').pop() && String(actual.seller_id)===seller &&
+            actual.site_id==='MLC' && actual.user_product_id===p.before.user_product_id &&
+            actual.price===p.before.price && actual.available_quantity===p.before.available_quantity &&
+            actual.status===p.before.status && ids.length===p.before.picture_ids.length &&
+            ids[0]!==p.before.picture_ids[0] && ids[0]===expectedId &&
+            ids.slice(1).every((id,i)=>id===p.before.picture_ids[i+1]),'Gallery verification pending.');
+          log('Gallery verified. New public picture ID '+ids[0]);
+          const u=actual.pictures[0].secure_url;
+          if(typeof u==='string' && /^https:\/\/http2\.mlstatic\.com\/[A-Za-z0-9_.-]+$/.test(u))
+            log('New public picture URL '+u);
+        }
         log('Accepted record '+p.record+(p.method==='POST' ? ' '+result.id : ''));
       } catch {
         throw new Problem('Stopped at record '+p.record+'. Verify earlier rows and this row before resubmitting.');

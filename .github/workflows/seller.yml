@@ -14,7 +14,7 @@ on:
         description: 'CSV operation. Leave none for the original workflow or export.'
         type: choice
         default: none
-        options: [none, import, inventory, prices, update]
+        options: [none, import, inventory, prices, update, pictures]
       product_csv:
         description: 'CSV text via CLI or batches/name.csv on main. Never enter credentials.'
         type: string
@@ -46,10 +46,13 @@ on:
     paths:
       - .github/workflows/seller.yml
       - .github/oauth/**
+      - .github/products/**
+      - batches/picture-request.json
   pull_request:
     paths:
       - .github/workflows/seller.yml
       - .github/oauth/**
+      - .github/products/**
       - hosted.js
       - index.html
 permissions: {}
@@ -77,8 +80,7 @@ jobs:
           node --test .github/quality/collect.test.mjs
           python3 -B .github/quality/test_report.py
       - name: Test CSV handling and dry-run safeguards
-        if: github.event_name == 'workflow_dispatch' && inputs.product_operation && inputs.product_operation != 'none'
-        run: node --test .github/products/batch.test.mjs
+        run: node --test .github/products/batch.test.mjs .github/products/photo-request.test.mjs
   seller:
     name: Verify seller and renew when due
     needs: tests
@@ -95,6 +97,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Verify hosted connection
         env:
           MELI_CLIENT_SECRET: ${{ secrets.MELI_CLIENT_SECRET }}
@@ -105,6 +108,12 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            photo_request=$(node .github/products/photo-request.mjs --detect)
+            if [[ "$photo_request" == "photo" ]]; then
+              exec node .github/products/photo-request.mjs
+            fi
+          fi
           if [[ "$QUALITY_AUDIT" == "true" ]]; then
             if [[ "$PRODUCT_BATCH" == "true" ]]; then
               echo "::error::Do not combine an audit with product edits."

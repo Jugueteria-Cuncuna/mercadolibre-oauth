@@ -50,6 +50,7 @@ En **Run workflow** usa la rama **main**, deja desactivados la exportación y el
 | `inventory` | [Stock](products/templates/inventory.csv) | `id` y `new_quantity` como cantidad absoluta. Cero puede pausar la publicación. |
 | `prices` | [Precios](products/templates/prices.csv) | `id` y `new_price` en pesos chilenos enteros positivos, sin símbolos ni separadores. |
 | `update` | [Publicaciones](products/templates/update.csv) | `id` y `new_status` (active o paused) o `new_family_name`. Para editar una descripción existente, usa solo `id` y `new_description` en otro lote. |
+| `pictures` | [Foto principal](products/templates/pictures.csv) | Una publicación no catalogada, sin variaciones: `id`, `sku`, `expected_primary_id` y `new_primary_picture_url`. Conserva los IDs y el orden de las demás fotos. |
 
 Guarda en UTF-8 con coma o punto y coma. En Excel importa desde **Datos → Desde texto/CSV** y define `sku` y `gtin` como texto para conservar los ceros iniciales. En el catálogo exportado llena solo las columnas `new_*`. Las celdas vacías se omiten. El proceso solo considera las columnas de la operación elegida. Los precios y cantidades de referencia deben coincidir con la API si están en el CSV.
 
@@ -72,7 +73,11 @@ En **Verify hosted connection**, revisa el resumen `DRY RUN`, el número de camb
 
 **Solo para aplicar cambios reales**, vuelve a ejecutar el mismo lote, desmarca **dry_run** y escribe `APPLY`, un espacio y el código de 64 caracteres de `Batch fingerprint` en **confirmation**. Los cambios de datos relevantes invalidan la confirmación. Revisa primero los resultados y permisos de venta. No se reintentan escrituras. Si falla un lote, comprueba la última fila y las anteriores antes de preparar otro. Repetir una importación puede duplicar publicaciones.
 
-Pruebas sin conexión ni credenciales mediante `node --test .github/products/batch.test.mjs`.
+Pruebas sin conexión ni credenciales mediante `node --test .github/products/batch.test.mjs .github/products/photo-request.test.mjs`.
+
+Para fotos, usa un JPG cuadrado público y versionado de Sirv o del CDN ImageKit configurado. La vista previa comprueba la propiedad del SKU, la foto anterior, la unicidad del User Product y el archivo; el hash de confirmación incluye los IDs de la galería y los bytes de la nueva foto. El PUT contiene únicamente `pictures`. Las publicaciones de catálogo, variantes o User Products compartidos quedan excluidos. Verifica el resultado antes de reintentar.
+
+Cuando no sea posible usar la interfaz de ejecución manual, se permite una sola solicitud de foto por commit dedicado en `batches/picture-request.json` de main. Primero guarda un archivo JSON con `mode: "preview"`, `id`, `sku`, `expected_primary_id` y `new_primary_picture_url`. Tras revisar la vista previa, cambia únicamente `mode` a `"apply"` y agrega `confirmation: "APPLY <huella>"` en un commit separado. No se ejecuta una solicitud en pushes de otros archivos, commits mezclados, ramas distintas, reintentos o si la galería difiere. Solo datos de publicaciones y fotos públicas; no guardar credenciales, precios, stock, datos de clientes ni información privada en el manifiesto.
 
 ## Revisar la calidad sin cambiar publicaciones
 

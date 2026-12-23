@@ -10,10 +10,12 @@ EDIT = {
     "inventory": ["new_quantity"],
     "prices": ["new_price"],
     "update": ["new_status", "new_family_name", "new_description"],
+    "pictures": ["new_primary_picture_url"],
 }
 HEADERS = ["id", "sku", "title", "available_quantity", "new_quantity", "store_id", "price", "new_price",
            "status", "new_status", "family_name", "new_family_name", "new_description",
-           "user_product_id", "category_id", "currency_id", "sold_quantity", "permalink"]
+           "user_product_id", "category_id", "currency_id", "sold_quantity", "permalink",
+           "expected_primary_id", "new_primary_picture_url"]
 CREATE = ["family_name", "category_id", "price", "available_quantity", "picture_url", "brand",
           "sku", "gtin", "store_id", "condition", "listing_type_id", "attributes_json"]
 
@@ -31,6 +33,7 @@ def catalog(source, target):
         for line in data:
             item = json.loads(line)
             item["sku"] = next((a.get("value_name") for a in item["attributes"] if a.get("id") == "SELLER_SKU"), "")
+            item["expected_primary_id"] = next((p.get("id") for p in item.get("pictures", [])), "")
             writer.writerow({k: protect(item.get(k)) for k in HEADERS})
 
 
@@ -48,7 +51,7 @@ def parse(operation, text):
         required = set(CREATE[:5])
     else:
         allowed = set(HEADERS)
-        required = {"id"}
+        required = {"id", "sku", "expected_primary_id", "new_primary_picture_url"} if operation == "pictures" else {"id"}
         if not set(EDIT[operation]).intersection(header):
             raise ValueError("Missing edit column")
     if not required.issubset(header) or not set(header).issubset(allowed):
@@ -65,6 +68,9 @@ def parse(operation, text):
             if not changes:
                 continue
             values = {"id": values.get("id", ""), **changes}
+            if operation == "pictures":
+                values["sku"] = cells[header.index("sku")].strip()
+                values["expected_primary_id"] = cells[header.index("expected_primary_id")].strip()
             if operation == "inventory" and "store_id" in header:
                 values["store_id"] = cells[header.index("store_id")].strip()
             old = {"inventory": "available_quantity", "prices": "price"}.get(operation)

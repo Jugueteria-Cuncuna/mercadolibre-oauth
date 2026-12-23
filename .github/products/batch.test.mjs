@@ -170,3 +170,73 @@ test('changed stock version invalidates prior approval',async()=>{
   await assert.rejects(batch({...f,dryRun:false,confirmation:'APPLY '+preview.digest}),/Preview again/);
   assert.ok(f.calls.every(c=>c.method==='GET'));
 });
+
+function pictureFixture() {
+  const f=fixture('update');
+  f.op='pictures';
+  f.csv='id;sku;expected_primary_id;new_primary_picture_url\nMLC123;18-123;111-MLC123_122026;https://yek5shop.sirv.com/products/test.jpg';
+  Object.assign(f.item,{
+    catalog_listing:false,catalog_product_id:null,variations:[],
+    attributes:[{id:'SELLER_SKU',value_name:'18-123'}],
+    pictures:[{id:'111-MLC123_122026'},{id:'222-MLC123_122026'}]
+  });
+  // SOI, SOF0 (baseline 1200x1200), EOI; header metadata fixture only.
+  const jpg=Buffer.from('ffd8ffc0000b0804b004b001011100ffd9','hex');
+  f.mediaHttp=async (url,opts)=>{
+    assert.equal(url,'https://yek5shop.sirv.com/products/test.jpg');
+    assert.equal(opts.redirect,'error');
+    assert.ok(!opts.headers?.Authorization);
+    return new Response(jpg,{headers:{'content-type':'image/jpeg','content-length':String(jpg.length)}});
+  };
+  f.hook=(u,o)=>{
+    if(u.pathname==='/users/987/items/search') {
+      assert.equal(u.searchParams.get('user_product_id'),'MLCU1');
+      return Response.json({results:['MLC123'],paging:{total:1}});
+    }
+    if(o.method==='PUT') {
+      assert.deepEqual(JSON.parse(o.body),{pictures:[{source:'https://yek5shop.sirv.com/products/test.jpg'},{id:'222-MLC123_122026'}]});
+      f.item.pictures=[{id:'333-MLC123_122026',secure_url:'https://http2.mlstatic.com/D_333-MLC123_122026-O.jpg'},{id:'222-MLC123_122026'}];
+      return Response.json(f.item);
+    }
+  };
+  return f;
+}
+
+test('picture preview is read-only; apply replaces only first picture and verifies secondary IDs',async()=>{
+  const f=pictureFixture();
+  const {digest,writes}=await batch(f);
+  assert.equal(writes,0);
+  const r=await batch({...f,dryRun:false,confirmation:'APPLY '+digest});
+  assert.equal(r.writes,1);
+  assert.equal(f.calls.filter(c=>c.method==='PUT').length,1);
+  assert.match(f.logs.join(' '),/Gallery verified/);
+  assert.equal(f.item.pictures[1].id,'222-MLC123_122026');
+  assert.equal(f.item.price,15000);
+});
+test('picture change refuses wrong SKU, shared product, catalog, variation, and stale primary',async()=>{
+  for (const mutate of [
+    f=>f.item.attributes[0].value_name='other',
+    f=>{const old=f.hook;f.hook=(u,o)=>u.pathname.endsWith('/search')?Response.json({results:['MLC123','MLC124'],paging:{total:2}}):old(u,o);},
+    f=>f.item.catalog_listing=true,
+    f=>f.item.variations=[{id:1}],
+    f=>f.item.pictures[0].id='999-MLC123_122026',
+    f=>f.csv=f.csv.replace('yek5shop.sirv.com','127.0.0.1'),
+  ]) {
+    const f=pictureFixture(); mutate(f);
+    await assert.rejects(batch(f));
+    assert.ok(f.calls.every(c=>c.method==='GET'));
+  }
+});
+test('picture update with changed bytes or gallery cannot reuse approval',async()=>{
+  const f=pictureFixture(); const p=await batch(f);
+  f.item.pictures[1].id='999-MLC123_122026';
+  await assert.rejects(batch({...f,dryRun:false,confirmation:'APPLY '+p.digest}),/Preview again/);
+  assert.ok(f.calls.every(c=>c.method==='GET'));
+});
+test('picture pending or changed secondary is not reported as verified',async()=>{
+  const f=pictureFixture(); const p=await batch(f);
+  const orig=f.hook;
+  f.hook=(u,o)=>{ if(o.method==='PUT'){orig(u,o);f.item.pictures[1].id='999-MLC123_122026';return Response.json(f.item);} return orig(u,o);};
+  await assert.rejects(batch({...f,dryRun:false,confirmation:'APPLY '+p.digest}),/Verify/);
+  assert.doesNotMatch(f.logs.join(' '),/Gallery verified/);
+});
