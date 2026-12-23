@@ -1,4 +1,5 @@
 """Generate the review queue from a checked snapshot. No network, tokens or writes to listings."""
+import datetime
 import collections
 import csv
 import json
@@ -48,6 +49,64 @@ def suggestion(item, brand, linked):
     if len(draft) > 60 or len(draft.split()) < 3 or re.search(r"[<>=@+]|https?://", draft, re.I):
         return ""
     return draft
+
+
+def months(number, unit):
+    return float(number.replace(",", ".")) * (12 if unit.startswith("a") else 1)
+
+
+def age_check(attrs):
+    # Compare only explicit units and disjoint ranges. Do not infer any replacement age.
+    ages = []
+    for field in ("MIN_RECOMMENDED_AGE", "MAX_RECOMMENDED_AGE"):
+        value = attrs.get(field, "")
+        if not value:
+            ages.append(None)
+            continue
+        match = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(años?|anos?|mes(?:es)?)", value.casefold().strip())
+        if not match:
+            return "Unidad de edad por verificar en " + field + " (" + value + ")"
+        ages.append(months(*match.groups()))
+    low, high = ages
+    if low is not None and high is not None and low > high:
+        return "Edad mínima " + attrs["MIN_RECOMMENDED_AGE"] + " superior a la máxima " + attrs["MAX_RECOMMENDED_AGE"]
+    group = attrs.get("RECOMMENDED_AGE_GROUP", "")
+    match = re.fullmatch(r"(\d+)\s*[-–]\s*(\d+)\s*(años?|anos?|mes(?:es)?)",group.casefold().strip())
+    if match:
+        first,last,unit = match.groups()
+        if low is not None and low > months(last,unit):
+            return "Edad mínima " + attrs["MIN_RECOMMENDED_AGE"] + " y grupo " + group
+        if high is not None and high < months(first,unit):
+            return "Edad máxima " + attrs["MAX_RECOMMENDED_AGE"] + " y grupo " + group
+    return ""
+
+
+def check_values(row, item):
+    attrs = attributes(item.get("attributes"))
+    row["verificar_edad"] = age_check(attrs)
+    fields = []
+    for k in ("COLOR","MODEL","BRAND","CHARACTER"):
+        v=attrs.get(k,"")
+        if v and (v in {".","-","..."} or simple(v) in {"foto","ver foto","segun foto","no se especifica"}):
+            fields.append(k + " = " + v)
+    row["valores_por_comprobar"] = " · ".join(fields)
+    if row["estado"] == "closed":
+        return
+    if row["verificar_edad"]:
+        row["prioridad"] = "1 Revisar primero"
+        row["tarea_principal"] = "Contrastar edades con el empaque y la ficha del fabricante antes de publicar. " + row["verificar_edad"]
+        row["nombre_propuesto"] = ""
+    elif fields and row["prioridad"] != "1 Revisar primero":
+        row["prioridad"] = "3 Antes de reactivar" if row["estado"]=="paused" else "2 Mejorar"
+        row["tarea_principal"] = "Verificar el valor real o si el atributo no corresponde: " + row["valores_por_comprobar"]
+
+
+def prioritize(rows, items):
+    by_id = {i["id"]:i for i in items}
+    for row in rows:
+        check_values(row,by_id[row["id"]])
+    rows.sort(key=lambda r:(r["prioridad"], not bool(r["verificar_edad"]), r["estado"]!="active",
+              not bool(r["faltan_obligatorios"]), not bool(r["alertas_ml"]), -int(r["vendidos"] or 0), r["id"]))
 
 
 def describe(item, evidence, links):
@@ -168,6 +227,22 @@ def write_csv(path, headers, rows):
             writer.writerow([clean(row.get(h,"")) for h in headers])
 
 
+def review_page(report_path, output, run, date):
+    if not re.fullmatch("[0-9]+",run) or not re.fullmatch(r"\d{4}-\d\d-\d\d", date):
+        raise ValueError("Invalid review metadata")
+    with report_path.open(encoding="utf-8-sig",newline="") as source:
+        rows=list(csv.DictReader(source,delimiter=";"))
+    if len({r["id"] for r in rows})!=len(rows):
+        raise ValueError("Non-unique review IDs")
+    data=json.dumps(rows,ensure_ascii=False,separators=(",",":"))
+    # Keep all API strings inside an inert JSON block. The page uses textContent for rendering.
+    data=data.replace("<",r"\u003c").replace(">",r"\u003e").replace("&",r"\u0026")
+    template=Path(__file__).with_name("review.html").read_text(encoding="utf-8")
+    url="https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/runs/"+run
+    html=template.replace("__DATE__",date).replace("__RUN__",url).replace("__DATA__",data)
+    output.write_text(html,encoding="utf-8")
+
+
 def report(folder):
     evidence=json.loads((folder/"evidence.json").read_text(encoding="utf-8"))
     with (folder/"products.jsonl").open(encoding="utf-8") as f:
@@ -176,18 +251,25 @@ def report(folder):
     if len({r["id"] for r in items})!=len(items):
         raise ValueError("Duplicate listing")
     rows=[describe(i,evidence,links) for i in items]
-    rows.sort(key=lambda r:(r["prioridad"], not bool(r["faltan_obligatorios"]), not bool(r["alertas_ml"]),
-                             -(r["vendidos"] or 0), r["id"]))
+    prioritize(rows,items)
+    save_reports(folder,rows)
+
+
+def save_reports(folder,rows):
     drafts=[r for r in rows if r["nombre_propuesto"]]
-    write_csv(folder/"quality.csv",HEADERS,rows)
+    write_csv(folder/"quality.csv",HEADERS+["verificar_edad","valores_por_comprobar"],rows)
     write_csv(folder/"review.csv",REVIEW,drafts)
     opened=[r for r in rows if r["estado"]!="closed"]
+    stamp=datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+    review_page(folder/"quality.csv",folder/"review.html",os.getenv("GITHUB_RUN_ID","0"),stamp)
     metrics=[
         ("Publicaciones",len(rows)),("Publicaciones no cerradas",len(opened)),
         ("Con reglas de categoría verificadas",sum(r["categoria_verificada"]=="sí" for r in opened)),
         ("Con puntaje informado por Mercado Libre",sum(r["puntaje_ml"] is not None for r in opened)),
         ("Con descripción verificada",sum(r["descripcion"] in ("presente","vacía") for r in opened)),
         ("Con campos obligatorios por comprobar",sum(bool(r["faltan_obligatorios"]) for r in opened)),
+        ("Con edades o unidades por verificar",sum(bool(r["verificar_edad"]) for r in opened)),
+        ("Con valores de relleno por comprobar",sum(bool(r["valores_por_comprobar"]) for r in opened)),
         ("Con una sola foto",sum(r["fotos"]==1 for r in opened)),
         ("Con alertas de Mercado Libre",sum(bool(r["alertas_ml"]) for r in opened)),
         ("Sin SKU",sum(not r["sku"] for r in opened)),
@@ -197,7 +279,7 @@ def report(folder):
     summary += ["","Las métricas de campos y cobertura excluyen las publicaciones cerradas y pueden superponerse.",
       "El puntaje es de Mercado Libre y puede compartirse entre publicaciones del mismo producto. Una celda vacía indica que el dato no se pudo verificar.",
       "Los campos condicionales y las sugerencias editoriales requieren revisión. Una respuesta 404 no confirma que falte la descripción.",
-      "Las filas están ordenadas por prioridad, faltantes obligatorios, alertas y unidades vendidas. Revise los datos contra el empaque antes de cambiar la publicación.",
+      "Se priorizan edades incompatibles o sin unidad clara, publicaciones activas, faltantes obligatorios, alertas y unidades vendidas. Revise los datos contra el empaque antes de cambiar la publicación.",
       "No se aplicaron cambios. Las propuestas de nombre usan solo la marca y el nombre de familia de la ficha."]
     text="\n".join(summary)+"\n"
     (folder/"summary.md").write_text(text,encoding="utf-8")

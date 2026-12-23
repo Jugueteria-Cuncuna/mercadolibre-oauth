@@ -1,5 +1,7 @@
 import unittest
-from report import describe,clean
+from report import age_check,check_values,describe,clean,review_page,write_csv,HEADERS
+import tempfile
+from pathlib import Path
 
 class Quality(unittest.TestCase):
     def setUp(self):
@@ -34,6 +36,32 @@ class Quality(unittest.TestCase):
         self.data["scores"]["MLCU1"]={"score":0,"pending":[{"listing":"MLC8","warning":True,"label":"Otro","key":"X"}]}
         self.assertFalse(self.row()["alertas_ml"])
         self.assertEqual(self.row()["puntaje_ml"],0)
+    def test_age_units(self):
+        attrs={"MIN_RECOMMENDED_AGE":"18 años","RECOMMENDED_AGE_GROUP":"18-24 meses"}
+        self.assertIn("18 años",age_check(attrs))
+        attrs["MIN_RECOMMENDED_AGE"]="1,5 años"
+        self.assertFalse(age_check(attrs))
+        self.assertTrue(age_check({"MAX_RECOMMENDED_AGE":"3 s"}))
+        self.assertTrue(age_check({"MIN_RECOMMENDED_AGE":"3 años","MAX_RECOMMENDED_AGE":"12 meses"}))
+        self.assertFalse(age_check({}))
+    def test_prioritize_values(self):
+        self.item["attributes"].extend([{"id":"MIN_RECOMMENDED_AGE","value_name":"3 s"},{"id":"COLOR","value_name":"Foto"}])
+        row=self.row()
+        check_values(row,self.item)
+        self.assertTrue(row["verificar_edad"])
+        self.assertEqual(row["valores_por_comprobar"],"COLOR = Foto")
+        self.assertFalse(row["nombre_propuesto"])
+    def test_offline_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            row=self.row()
+            row['titulo']='</script><script>alert(1)</script>'
+            write_csv(path/'quality.csv',HEADERS,[row])
+            review_page(path/'quality.csv',path/'review.html','123','2026-12-23')
+            html=(path/'review.html').read_text()
+            self.assertNotIn(row['titulo'],html)
+            self.assertIn('actions/runs/123',html)
+            self.assertNotIn('__DATA__',html)
     def test_variants(self):
         self.item['variations']=[{'attribute_combinations':[dict(id='MODEL',value_id='7')]}]
         self.assertFalse(self.row()['faltan_obligatorios'])

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es-CL"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Revisión de publicaciones · Cuncuna</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#162f32;background:#f4f6f4;font:15px/1.5 system-ui,sans-serif;--green:#076358;--line:#d6dfdb;--muted:#506661}
+header{background:#113d3a;color:white}header>div,main{max-width:1540px;margin:auto;padding:20px 4%}header>div,.flex,.pager,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.logo{display:inline-flex;align-items:center;gap:12px;font-weight:750;letter-spacing:.025em}.mark{display:flex;align-items:flex-end;gap:3px}.mark i{width:9px;height:15px;background:#fcda73;border-radius:7px}.mark i:nth-child(2){height:24px}.mark i:last-child{height:19px}
+header small{color:#d4e8e1;font-size:13px}h1,h2,h3,p{margin:0}h1{font-size:clamp(28px,3vw,42px);letter-spacing:-.045em;font-weight:740;line-height:1.2;margin-bottom:7px}h2{font-size:21px;line-height:1.25;letter-spacing:-.025em}h3{font-size:14px}small,.sub{color:var(--muted)}.sub,small{font-size:13px}.intro{margin:10px 0 22px}
+button,input,select{font:inherit;color:inherit;border:1px solid #bdcec8;padding:10px 12px;border-radius:8px;background:white;min-width:0}
+button{font-weight:600;font-size:14px;cursor:pointer}button:hover:not(:disabled),button:focus-visible{border-color:var(--green);box-shadow:0 0 0 2px #0d695522}button:disabled{opacity:.5;cursor:default}
+.btn{background:var(--green);color:white;border-color:var(--green)}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:20px}
+.cards button{border:1px solid var(--line);text-align:left;padding:16px;display:grid;align-content:space-between;gap:6px;border-radius:12px}
+.cards button[aria-pressed=true]{background:#e3f3ed;border-color:var(--green);box-shadow:inset 0 -3px var(--green)}.cards b{font-size:30px;line-height:1.12;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.toolbar{justify-content:flex-start;margin-bottom:14px}.toolbar input{flex:1;min-width:230px}.toolbar select{max-width:100%}.workspace{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(345px,1fr);gap:18px;align-items:start}.panel{background:white;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.pager{padding:13px 16px}.pager button{padding:6px 12px}.pager span{color:var(--muted);font-size:13px}.row{display:grid;grid-template-columns:1fr 86px 66px;align-items:center;gap:12px;width:100%;border:none;border-top:1px solid #e4ebe8;border-radius:0;padding:12px 16px;text-align:left;line-height:1.4}.row:hover:not(:disabled){background:#f4faf6;box-shadow:none}.row[aria-current=true]{background:#eaf5f0;box-shadow:inset 4px 0 var(--green)}.row strong{display:block;margin-bottom:4px;overflow-wrap:anywhere;font-weight:650}.row small{display:block;font-size:12px;font-weight:450}.row.head{text-transform:uppercase;font-size:11px;letter-spacing:.065em;color:var(--muted);background:#f6f8f6;font-weight:700}
+.score{text-align:right;font-variant-numeric:tabular-nums}.pill{display:inline-block;width:fit-content;font-size:12px;padding:4px 8px;line-height:1.4;background:#edf0ef;border-radius:6px;color:#4c5d59}.active{color:#155949;background:#ddf3e9}.paused{color:#865312;background:#fcf1d9}
+aside{position:sticky;top:12px;padding:21px}aside>*+*{margin-top:16px}aside p{font-size:14px;overflow-wrap:anywhere}aside h3{margin-bottom:4px}aside h2{margin-top:7px;overflow-wrap:anywhere}aside section{border-top:1px solid var(--line);padding-top:13px}.action{border:0;border-radius:9px;padding:14px;background:#fdf5db}.action h3{color:#79561d}.draft{background:#eaf5f0;border-radius:9px;padding:14px;border:none}.draft input{width:100%;margin:7px 0}a{color:var(--green);font-weight:650;text-decoration-thickness:1px;text-underline-offset:3px;font-size:14px}footer{margin:24px 0;color:var(--muted);font-size:13px;line-height:1.6}footer p{margin-bottom:9px}.empty{padding:26px}.mobile{display:none}
+@media(max-width:930px){.workspace{grid-template-columns:1fr}.cards{grid-template-columns:repeat(3,1fr)}aside{position:static;grid-row:1}.mobile{display:inline}.row{grid-template-columns:1fr 78px 58px}}
+@media(max-width:550px){.cards{grid-template-columns:repeat(2,1fr);gap:7px}.cards button{padding:10px}.cards b{font-size:24px}.toolbar>*{width:100%}.row{padding:10px;gap:7px}.row small{font-size:11px}aside{padding:15px}}
+</style></head><body>
+<header><div><div class="logo"><span class="mark"><i></i><i></i><i></i></span>Juguetería Cuncuna</div><small>Mercado Libre Chile &nbsp; / &nbsp; __DATE__</small></div></header>
+<main>
+<div class="flex intro"><div><h1>Calidad de publicaciones</h1><p class="sub">Filtra las fichas, revisa cada hallazgo y prepara los cambios de nombre.</p></div><button class="btn" id="download" disabled>Descargar aprobados (0)</button></div>
+<div id="cards" class="cards"></div>
+<div class="toolbar"><input id="search" type="search" aria-label="Buscar" placeholder="Buscar por nombre, ID o SKU">
+<select aria-label="Estado" id="status"><option value="">Todos los estados</option><option value="active">Activas</option><option value="paused">Pausadas</option><option value="under_review">En revisión</option><option value="closed">Cerradas</option></select>
+<select id="issue" aria-label="Hallazgo"><option value="">Todos los hallazgos</option><option value="age">Edades por verificar</option><option value="placeholder">Valores de relleno</option><option value="sku">Sin SKU</option><option value="cond">Atributos condicionales</option><option value="warn">Alertas de Mercado Libre</option><option value="desc">Descripción vacía o con 404</option><option value="approved">Nombres aprobados</option></select>
+<button id="reset">Limpiar filtros</button></div>
+<div class="workspace"><section class="panel" id="list"><div class="pager"><span id="range"></span><div><button id="prev" aria-label="Página anterior">←</button> <button id="next" aria-label="Página siguiente">→</button></div></div>
+<div class="row head"><div>Publicación</div><div>Estado</div><div class="score">Puntaje</div></div><div id="rows"></div></section>
+<aside class="panel" id="detail"></aside></div>
+<footer><p><strong>Cómo leer la revisión.</strong> Los grupos se superponen. El puntaje proviene de Mercado Libre y puede ser compartido por varias publicaciones de un producto. Un guion indica que no hay puntaje disponible. Los campos condicionales, las fotos y los nombres breves requieren revisión. Un 404 no confirma que falte una descripción.</p>
+<p><strong>Solo trabajo local.</strong> Las aprobaciones se pierden al cerrar o actualizar la página. Descarga los nombres que revisaste y usa el CSV en la operación <b>update</b> con <b>dry_run</b> activado. Esta página no envía cambios a Mercado Libre.</p>
+<a href="__RUN__" rel="noopener noreferrer" target="_blank">Ver ejecución en GitHub</a></footer>
+</main>
+<script id="data" type="application/json">__DATA__</script>
+<script>
+const $=id=>document.getElementById(id),data=JSON.parse($('data').textContent),approved=new Map(),edited=new Map();
+const label={active:'Activa',paused:'Pausada',closed:'Cerrada',under_review:'En revisión'};
+const groups=[['Todas',r=>true],['Revisar primero',r=>r.prioridad.startsWith('1')],['Faltantes obligatorios',r=>r.estado!=='closed'&&r.faltan_obligatorios],['Una sola foto',r=>r.estado!=='closed'&&r.fotos==='1'],['Nombres sugeridos',r=>r.nombre_propuesto]];
+const filters={age:r=>r.verificar_edad,placeholder:r=>r.valores_por_comprobar,sku:r=>!r.sku,cond:r=>r.revisar_condicionales,warn:r=>r.alertas_ml,desc:r=>['vacía','sin respuesta (404)'].includes(r.descripcion),approved:r=>approved.has(r.id)};
+const fmt=n=>n.toLocaleString('es-CL'),norm=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+let group=0,page=0,sel=null,results=[],limit=10;
+function add(p,tag,t,c){let el=document.createElement(tag);if(t!=null)el.textContent=t;if(c)el.className=c;p.append(el);return el}
+groups.forEach(([title,fn],i)=>{const btn=add($('cards'),'button',title);add(btn,'b',fmt(data.filter(fn).length));btn.onclick=()=>{group=i;$('issue').value='';$('status').value='';$('search').value='';filter()}});
+function filter(){
+ const q=norm($('search').value.trim()),s=$('status').value,f=filters[$('issue').value];
+ results=data.filter(r=>groups[group][1](r)&&(!f||f(r))&&(!s||r.estado===s)&&norm([r.id,r.titulo,r.sku,r.user_product_id].join(' ')).includes(q));
+ page=0;sel=results[0];render();
+}
+function render(){
+ [...$('cards').children].forEach((b,i)=>b.setAttribute('aria-pressed',group===i));
+ const list=$('rows');list.replaceChildren();const start=limit*page;
+ $('range').textContent=results.length?(fmt(start+1)+'–'+fmt(Math.min(start+limit,results.length))+' de '+fmt(results.length)):'0 publicaciones';
+ $('prev').disabled=!page;$('next').disabled=start+limit>=results.length;
+ if(!results.length)add(list,'p','No hay coincidencias. Prueba otro filtro.','empty');
+ for(const r of results.slice(start,start+limit)){
+  const b=add(list,'button',null,'row');b.setAttribute('aria-current',sel===r);
+  const n=add(b,'div');add(n,'strong',(approved.has(r.id)?'✓ ':'')+r.titulo);add(n,'small',r.id+' · '+(r.sku||'Sin SKU')+' · '+r.vendidos+(r.vendidos==='1'?' vendido':' vendidos'));
+  add(b,'span',label[r.estado]||r.estado,'pill '+r.estado);add(b,'div',r.puntaje_ml===''?'—':Math.round(+r.puntaje_ml),'score');
+  b.onclick=()=>{sel=r;render();if(innerWidth<=930)$('detail').scrollIntoView({block:'start'})}
+ }
+ const d=$('detail');d.replaceChildren();const r=sel;
+ $('download').disabled=!approved.size;$('download').textContent='Descargar aprobados ('+approved.size+')';
+ if(!r){add(d,'p','Selecciona una publicación para ver sus detalles.');return}
+ add(d,'small',r.id+'   /   '+r.prioridad);add(d,'h2',r.titulo);
+ add(d,'p',r.fotos+(r.fotos==='1'?' foto · ':' fotos · ')+r.stock+' en stock · '+r.vendidos+(r.vendidos==='1'?' vendido':' vendidos'),'sub');
+ function block(h,t,c){if(!t)return;let s=add(d,'section',null,c);add(s,'h3',h);add(s,'p',t);return s}
+ block('Siguiente paso',r.tarea_principal,'action');
+ if(r.nombre_propuesto){
+  const s=block('Revisar nombre de familia','Actual: '+r.familia_actual,'draft');
+  const inp=add(s,'input');inp.setAttribute('aria-label','Nombre propuesto');inp.value=edited.get(r.id)??r.nombre_propuesto;inp.maxLength=60;
+  const btn=add(s,'button',approved.has(r.id)?'Quitar aprobación':'Aprobar para CSV','btn');
+  inp.oninput=()=>{edited.set(r.id,inp.value);approved.delete(r.id);btn.textContent='Aprobar para CSV';btn.disabled=!inp.value.trim()||/^[=+@-]/.test(inp.value.trim())||inp.value.trim()===r.familia_actual;$('download').disabled=!approved.size;$('download').textContent='Descargar aprobados ('+approved.size+')'};
+  btn.onclick=()=>{if(!approved.has(r.id)&&(!inp.value.trim()||/^[=+@-]/.test(inp.value.trim())||inp.value.trim()===r.familia_actual))return;if(approved.has(r.id))approved.delete(r.id);else approved.set(r.id,inp.value.trim());if($('issue').value==='approved')filter();else render()};
+ }
+ block('Valores por comprobar',r.valores_por_comprobar);
+ block('Campos obligatorios por comprobar',r.faltan_obligatorios);
+ block('Verificar si corresponde',r.revisar_condicionales);
+ block('Alertas de Mercado Libre',r.alertas_ml);
+ block('Recomendaciones de Mercado Libre',r.oportunidades_ml);
+ block('Observaciones de la tienda',r.observaciones);
+ add(d,'p','Descripción: '+r.descripcion+' · Categoría verificada: '+r.categoria_verificada,'sub');
+ const foot=add(d,'div',null,'flex');
+ if(/^https:\/\/([\w-]+\.)*mercadolibre\.cl\//i.test(r.permalink)){const a=add(foot,'a','Ver publicación');a.href=r.permalink;a.target='_blank';a.rel='noopener noreferrer'}
+ const back=add(foot,'a','Volver a la lista','mobile');back.href='#list';
+}
+$('prev').onclick=()=>{page--;sel=results[page*limit];render()};$('next').onclick=()=>{page++;sel=results[page*limit];render()};
+$('search').oninput=filter;$('issue').onchange=filter;$('status').onchange=filter;
+$('reset').onclick=()=>$('cards').firstChild.click();
+$('download').onclick=()=>{
+ const lines=['id;new_family_name',...[...approved].map(([id,n])=>id+';"'+n.replaceAll('"','""')+'"')];
+ const url=URL.createObjectURL(new Blob(['\ufeff'+lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download='nombres-para-simular.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)
+};
+filter();
+</script></body></html>

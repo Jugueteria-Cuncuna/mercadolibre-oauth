@@ -7,7 +7,7 @@ on:
         type: boolean
         default: false
       quality_audit:
-        description: 'Audit listings with GET only. Publish quality CSVs for one day. No changes to listings.'
+        description: 'Audit listings with GET only. Publish review reports for one day. No changes to listings.'
         type: boolean
         default: false
       product_operation:
@@ -144,6 +144,7 @@ jobs:
           path: |
             ${{ runner.temp }}/quality.csv
             ${{ runner.temp }}/review.csv
+            ${{ runner.temp }}/review.html
             ${{ runner.temp }}/summary.md
           retention-days: 1
           if-no-files-found: error
