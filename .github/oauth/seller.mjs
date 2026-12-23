@@ -157,7 +157,12 @@ export async function run({secret,pairing='',pkce=false,replace=false,verifyOnly
     await verify(current);
     return finish(current,'verified');
   }
-  if(verifyOnly || (expiredVersion===undefined && now()<timing(current).due)){
+  // Single operator-requested rotation. Retain the normal CAS and no-replay marker.
+  const once=verifyOnly && process.env.GITHUB_EVENT_NAME==='push' &&
+    process.env.GITHUB_REPOSITORY==='Jugueteria-Cuncuna/mercadolibre-oauth' &&
+    process.env.GITHUB_REF==='refs/heads/main' && process.env.GITHUB_RUN_ATTEMPT==='1' &&
+    version===3 && current.expires===1798066726033 && now()<Date.parse('2026-12-23T19:30:00Z');
+  if(!once && (verifyOnly || (expiredVersion===undefined && now()<timing(current).due))){
     try{
       await verify(current);
       return await finish(current,'verified');
