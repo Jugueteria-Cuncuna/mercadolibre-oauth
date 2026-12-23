@@ -73,13 +73,13 @@ async function main(){
    }
    report.coverage.order_queries.push({status:status||'all',total,seen:seen.size,pages:pageCount});
  }
- await orderSearch(null);await orderSearch('cancelled');
+ // Seller order search returned 403; do not replay the rejected route.
  const claims=new Map();
- for(const role of ['respondent','complainant']){
+ for(const role of ['respondent','complainant']) for(const state of ['opened','closed']){
    let total=null,offset=0,seen=new Set();
    for(;offset<3000;){
-     const r=await req('/post-purchase/v1/claims/search',{'players.user_id':seller,'players.role':role,range:'date_created:after:'+start+',before:'+end,sort:'date_created:desc',limit:50,offset});
-     if(r.status!==200||!Array.isArray(r.data?.data||r.data?.results)){report.errors.push({phase:'claims',role,http:r.status});break;}
+     const r=await req('/post-purchase/v1/claims/search',{'players.user_id':seller,'players.role':role,status:state,range:'date_created:after:'+start.replace('Z','+00:00')+',before:'+end.replace('Z','+00:00'),sort:'date_created:desc',limit:50,offset});
+     if(r.status!==200||!Array.isArray(r.data?.data||r.data?.results)){report.errors.push({phase:'claims',role,state,http:r.status,details:keys(r.data,['error','message','status'])});break;}
      const list=r.data.data||r.data.results;total=r.data.paging?.total??r.data.total??total;
      if(!list.length)break;
      let fresh=0;
@@ -92,7 +92,7 @@ async function main(){
      if(!fresh){report.errors.push({phase:'claims',role,error:'repeated_page'});break;}
      offset+=list.length;if(total!==null&&offset>=total)break;
    }
-   report.coverage.claims_queries.push({role,total,seen:seen.size});
+   report.coverage.claims_queries.push({role,state,total,seen:seen.size});
  }
  report.claims=[...claims.values()];
  await pool(report.claims,async c=>{
@@ -102,7 +102,7 @@ async function main(){
     if(num(order)&&!orders.has(order)){
       const q=await req('/orders/'+order);
       if((q.status===200||q.status===206)&&id(q.data?.seller?.id)===seller&&id(q.data.id)===order){orders.set(order,slimOrder(q.data));}
-      else c.order_read_http=q.status;
+      else {c.order_read_http=q.status;c.order_error=keys(q.data,['error','message','status'])};
     }
  },3);
  report.orders=[...orders.values()];
