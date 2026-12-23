@@ -1,3 +1,4 @@
+import {Expired,expired,retryGet} from '../oauth/recovery.mjs';
 // Manual only. Plan the entire batch with read access before enabling any write.
 import {readFileSync, realpathSync, statSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
@@ -5,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL, fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
 import {selectWarehouse, stores, warehouseStock} from './warehouse.mjs';
-import {cipher, relayClient} from '../oauth/seller.mjs';
+import {cipher, relayClient, withRecovery} from '../oauth/seller.mjs';
 
 const api = 'https://api.mercadolibre.com';
 const operations = ['import', 'inventory', 'prices', 'update', 'pictures'];
@@ -252,6 +253,8 @@ export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='
   check(![token,secret,grant.refresh_token,envelope].some(s=>s && csv.includes(s)), 'Credential in CSV.');
   let reads=0, writes=0, approved=false;
   async function request(path,method='GET',body,stockVersion,includeVersion=false) {
+    if(method==='GET' && !approved && !writes && grant.expires<=now())
+      throw Object.assign(new Expired('Expired.'),{revision:version});
     check(grant.expires>now()+15000, 'Token expired or expiring. No renewal attempted.');
     const opts={method, redirect:'error', signal:AbortSignal.timeout(20000), headers:{Authorization:'Bearer '+token}};
     if (method==='GET') reads++;
@@ -265,7 +268,9 @@ export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='
       opts.body=JSON.stringify(body);
       writes++;
     }
-    const response=await http(api+path,opts);
+    const response=method==='GET'?await retryGet(http,api+path,opts):await http(api+path,opts);
+    if(method==='GET' && !approved && !writes && await expired(response))
+      throw Object.assign(new Expired('Expired.'),{revision:version});
     check(response.ok, method+' failed with HTTP '+response.status+'.');
     const data=response.status===204 ? {} : await response.json();
     return includeVersion ? {data,version:response.headers.get('x-version')} : data;
@@ -320,6 +325,10 @@ export async function batch({op,csv,secret,dryRun=true,confirmation='',attempt='
   return {digest,reads,writes,planned:plans.length};
 }
 
+export function runBatch(options){
+  return withRecovery(relay=>batch({...options,relay}),{secret:options.secret});
+}
+
 if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
   try {
     const env=process.env;
@@ -327,7 +336,7 @@ if (process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href) {
     check(env.GITHUB_EVENT_NAME==='workflow_dispatch' && env.GITHUB_REF==='refs/heads/main' &&
       inputs.export_catalog!=='true' && inputs.replace!=='true' && !inputs.pairing,
       'Do not combine product operations, export or pairing.');
-    await batch({op:inputs.product_operation,csv:inputCSV(inputs.product_csv || ''),secret:env.MELI_CLIENT_SECRET,
+    await runBatch({op:inputs.product_operation,csv:inputCSV(inputs.product_csv || ''),secret:env.MELI_CLIENT_SECRET,
       dryRun:inputs.dry_run!=='false',confirmation:inputs.confirmation || '',attempt:env.GITHUB_RUN_ATTEMPT});
   } catch (error) {
     console.error('::error::'+(error instanceof Problem ? error.message : 'Product operation stopped. Check inputs and seller access.'));

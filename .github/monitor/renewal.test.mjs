@@ -25,24 +25,25 @@ function setup(){
     assert.equal(o.body.get('grant_type'),'refresh_token');
     assert.equal(o.body.get('refresh_token'),'refresh'+rotations);
     assert.equal(o.body.get('client_secret'),secret);
-    assert.deepEqual(box.open(envelope),{pending:true,startedAt:clock});
+    assert.deepEqual(box.open(envelope),{pending:true,phase:'EXCHANGE_STARTED',operation:box.open(envelope).operation,startedAt:clock});
+    assert.match(box.open(envelope).operation,/^[a-f0-9]{64}$/);
     rotations++;
     return {user_id:123,expires_in:21600,access_token:'access'+rotations,refresh_token:'refresh'+rotations};
   };
   return {tick:(time,fiveHourCheck=false)=>{clock=time;return run({secret,relay,http,fiveHourCheck,now:()=>clock});},
     counts:()=>({rotations,checks,version})};
 }
-test('48 hourly invocations reuse each saved grant and perform 12 one-time rotations',async()=>{
+test('50 hourly invocations reuse each saved grant and perform 10 one-time rotations',async()=>{
   const f=setup();
-  for(let i=1;i<=48;i++)assert.equal(await f.tick(i*hour),i%4===0?'renewed':'verified');
-  assert.deepEqual(f.counts(),{rotations:12,checks:48,version:25});
+  for(let i=1;i<=50;i++)assert.equal(await f.tick(i*hour),i%5===0?'renewed':'verified');
+  assert.deepEqual(f.counts(),{rotations:10,checks:50,version:21});
 });
 test('no early rotation or second rotation on a repeated check',async()=>{
   const f=setup();
-  assert.equal(await f.tick(4*hour-1),'verified');
-  assert.equal(await f.tick(4*hour),'renewed');
-  assert.equal(await f.tick(4*hour+1),'verified');
-  assert.equal(await f.tick(9*hour),'renewed');
+  assert.equal(await f.tick(5*hour-1),'verified');
+  assert.equal(await f.tick(5*hour),'renewed');
+  assert.equal(await f.tick(5*hour+1),'verified');
+  assert.equal(await f.tick(10*hour),'renewed');
   assert.equal(f.counts().rotations,2);
 });
 
@@ -55,10 +56,13 @@ test('five-hour checks rotate once per interval across midnight and reuse fresh 
   }
   assert.deepEqual(f.counts(),{rotations:12,checks:24,version:25});
 });
-test('a grant issued between checks must last until the following check plus the buffer',async()=>{
+test('365 days of checks cross midnight, leap day and month boundaries without early rotation',async()=>{
   const f=setup();
-  assert.equal(await f.tick(hour/2-1,true),'verified');
-  assert.equal(await f.tick(hour/2,true),'renewed');
-  assert.equal(await f.tick(5*hour,true),'renewed');
-  assert.equal(await f.tick(10*hour+hour/2,true),'renewed');
+  const start=Date.parse('2027-12-15T23:58:00Z');
+  for(let i=1;i<=365*24/5;i++){
+    const at=Date.parse(new Date(start+i*5*hour).toISOString())-start;
+    assert.equal(await f.tick(at-1,true),'verified');
+    assert.equal(await f.tick(at,true),'renewed');
+  }
+  assert.equal(f.counts().rotations,1752);
 });

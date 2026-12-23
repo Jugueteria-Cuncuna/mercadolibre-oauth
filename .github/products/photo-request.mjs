@@ -2,7 +2,7 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-import {batch,Problem} from './batch.mjs';
+import {runBatch,Problem} from './batch.mjs';
 
 const path='batches/picture-request.json';
 const sha=/^[a-f0-9]{40}$/;
@@ -48,7 +48,7 @@ if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
       let previous;
       if(request.mode==='apply')previous=JSON.parse(git('show',p.event.before+':'+path));
       const options=photoRequest({...p,parent,request,previous,attempt:p.env.GITHUB_RUN_ATTEMPT});
-      await batch({...options,secret:p.env.MELI_CLIENT_SECRET});
+      await runBatch({...options,secret:p.env.MELI_CLIENT_SECRET});
     }
   }catch(error){
     // Avoid shell output, API response bodies, environment and any secret.

@@ -1,14 +1,15 @@
 name: Seller renewal timer
 on:
   schedule:
-    # Check every 10 minutes for a missed dispatch. Five-hour windows open at :58 UTC.
-    - cron: '8,18,28,38,48,58 * * * *'
+    # Only consult metadata. The worker always recalculates the five-hour deadline.
+    - cron: '3,8,13,18,23,28,33,38,43,48,53,58 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - .github/workflows/seller-clock.yml
       - .github/monitor/clock.mjs
+      - .github/monitor/health.mjs
 
 permissions: {}
 concurrency:
@@ -23,6 +24,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      id-token: write
     outputs:
       due: ${{ steps.timer.outputs.due }}
     steps:
@@ -31,7 +33,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/monitor
       - id: timer
-        name: Check the current five-hour window
+        name: Check the stored five-hour deadline
         env:
           GH_READ: ${{ github.token }}
         run: node .github/monitor/clock.mjs

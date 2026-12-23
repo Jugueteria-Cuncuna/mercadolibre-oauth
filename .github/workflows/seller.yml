@@ -8,11 +8,11 @@ on:
         type: boolean
         default: false
       export_catalog:
-        description: 'Export all listings without renewal. Product data and inventory visible in a public artifact for one day.'
+        description: 'Export listings. Recover confirmed expiry once. Product data and inventory visible in a public artifact for one day.'
         type: boolean
         default: false
       quality_audit:
-        description: 'Audit listings with GET only. Publish review reports for one day. No changes to listings.'
+        description: 'Audit listings with GET. Recover confirmed expiry once. Publish review reports for one day. No changes to listings.'
         type: boolean
         default: false
       product_operation:
@@ -44,24 +44,31 @@ on:
         description: 'Use S256 if PKCE is enabled in DevCenter'
         type: boolean
         default: false
-  # seller-clock.yml dispatches every five elapsed hours, including across midnight.
+  # The timer requests a check five hours after issuance. Push checks never rotate.
   push:
     branches: [main]
     paths:
       - .github/workflows/seller.yml
       - .github/oauth/**
+      - .github/export/**
+      - .github/monitor/health.mjs
       - .github/products/**
       - batches/picture-request.json
   pull_request:
     paths:
       - .github/workflows/seller.yml
       - .github/oauth/**
+      - .github/export/**
+      - .github/monitor/health.mjs
       - .github/products/**
+      - .github/renewal/**
+      - .github/workflows/seller-clock.yml
       - hosted.js
       - index.html
 permissions: {}
 concurrency:
   group: ${{ github.event_name == 'pull_request' && github.ref || 'mlc-seller' }}
+  queue: max
   cancel-in-progress: false
 jobs:
   tests:
@@ -71,20 +78,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: node --test .github/oauth/test.mjs
-      - name: Test read-only export with synthetic listings
-        if: github.event_name == 'workflow_dispatch' && (inputs.export_catalog || inputs.quality_audit)
-        run: node --test .github/export/catalog.test.mjs
-      - name: Test listing quality checks offline
-        if: github.event_name == 'workflow_dispatch' && inputs.quality_audit
-        run: |
-          node --test .github/quality/collect.test.mjs
-          python3 -B .github/quality/test_report.py
-      - name: Test CSV handling and dry-run safeguards
-        run: node --test .github/products/batch.test.mjs .github/products/photo-request.test.mjs
+      - name: Offline OAuth, clock, export, inventory and catalog regressions
+        run: bash .github/renewal/test.sh
   seller:
     name: Verify seller and renew when due
     needs: tests
@@ -98,7 +96,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           fetch-depth: 0

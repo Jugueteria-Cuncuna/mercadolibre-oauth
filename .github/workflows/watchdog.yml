@@ -5,16 +5,18 @@ on:
     branches: [main]
     types: [completed]
   schedule:
-    - cron: '30 * * * *'
+    - cron: '6,16,26,36,46,56 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - .github/monitor/**
+      - .github/renewal/**
       - .github/workflows/watchdog.yml
   pull_request:
     paths:
       - .github/monitor/**
+      - .github/renewal/**
       - .github/workflows/watchdog.yml
 
 permissions: {}
@@ -30,10 +32,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Synthetic checks without credentials
-        run: node --test .github/monitor/*.test.mjs .github/oauth/test.mjs
+        run: bash .github/renewal/test.sh
+      - name: Validate isolated database health thresholds
+        run: bash .github/renewal/database-test.sh
 
   monitor:
     if: >-
+      github.event_name != 'push' &&
       github.repository == 'Jugueteria-Cuncuna/mercadolibre-oauth' &&
       github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       (github.event_name != 'workflow_run' ||
@@ -44,6 +49,7 @@ jobs:
     timeout-minutes: 4
     permissions:
       actions: read
+      id-token: write
       contents: read
     steps:
       # Run the monitor at the trusted main SHA. Never execute a triggering run's code or artifacts.

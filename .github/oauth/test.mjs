@@ -42,7 +42,8 @@ const fixture=()=>{
       return grant(1);
     }
     assert.equal(data.refresh_token,'test-refresh-1');
-    assert.deepEqual(box.open(envelope),{pending:true,startedAt:clock});
+    assert.deepEqual(box.open(envelope),{pending:true,phase:'EXCHANGE_STARTED',operation:box.open(envelope).operation,startedAt:clock});
+    assert.match(box.open(envelope).operation,/^[a-f0-9]{64}$/);
     return grant(2);
   }};
   return {options,requests,get session(){return session;},get done(){return done;},
@@ -92,7 +93,7 @@ test('actual browser callback, first consent, delayed refresh, readback and reus
   assert.equal(elements.article.dataset.status,'ok');
   assert.equal(storage.size,0);
   assert.equal(await run(f.options),'verified');
-  f.advance(4*3600*1000);
+  f.advance(5*3600*1000);
   assert.equal(await run(f.options),'renewed');
   assert.equal(f.value().refresh_token,'test-refresh-2');
   assert.equal(await run(f.options),'verified');

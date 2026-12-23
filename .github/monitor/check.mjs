@@ -8,7 +8,7 @@ export const flow = 'workflows/465456823';
 const minute = 60_000;
 const events = ['workflow_dispatch','push'];
 export const intervalMinutes = 5*60;
-const deadlineMinutes = intervalMinutes+30;
+import {health,severity} from './health.mjs';
 export const automatic = r => r.event==='workflow_dispatch' && r.display_title==='Five-hour seller check';
 export const live = r => r.workflow_id === 465456823 && r.head_repository?.id === 1482649681 &&
   r.head_branch === 'main' && events.includes(r.event) && Number.isSafeInteger(r.id);
@@ -30,13 +30,6 @@ export function assess(workflow, runs, now, completedId) {
   if (!latest) return {error:'No completed seller check'};
   if (latest.conclusion !== 'success') return {error:'Latest seller check did not succeed', id:latest.id};
   const scheduled = complete.find(automatic);
-  if (scheduled && scheduled.conclusion!=='success')
-    return {error:'Unsuccessful automatic check',id:scheduled.id};
-  // Anchor the initial grace period to the first confirmed login, never a later manual run.
-  const last = scheduled?.created_at || '2026-12-23T13:13:19Z';
-  const age = now-Date.parse(last);
-  if (!Number.isFinite(age) || age>deadlineMinutes*minute)
-    return {error:'No automatic seller check within '+deadlineMinutes+' minutes',id:scheduled?.id||latest.id};
   return {id:latest.id,scheduled:scheduled?.id};
 }
 
@@ -60,23 +53,27 @@ export async function get(path) {
   throw Error('Monitoring API unavailable');
 }
 
-export async function inspect(read=get,now=Date.now(),trigger=process.env.COMPLETED_ID){
+export async function inspect(read=get,now=Date.now(),trigger=process.env.COMPLETED_ID,status=health){
   const [workflow,runs]=await Promise.all([read(flow),read(flow+'/runs?branch=main&per_page=50')]);
   const result=assess(workflow,runs.workflow_runs,now,trigger);
   if(result.error) return result;
-  const ids=new Set([result.id,result.scheduled,Number(trigger)].filter(Boolean));
+  const state=await status();
+  const level=severity(state,now);
+  if(!['due','healthy'].includes(level))return {error:'Renewal status '+level,id:result.id};
+  if(!state.checked || !Number.isFinite(Date.parse(state.checked)) || now-Date.parse(state.checked)>15*minute)
+    return {error:'Independent health check overdue',id:result.id};
+  const ids=new Set([result.id,Number(trigger)].filter(Boolean));
   for (const id of ids) {
     const data=await read('runs/'+id+'/jobs');
     if(!classify(data.jobs)) return {error:'Live seller verification missing or skipped',id};
   }
-  return result;
+  return {...result,level,outcome:state.outcome};
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   const result=await inspect().catch(()=>({error:'Monitoring unavailable. Seller status is unknown'}));
   const info=result.id ? ' '+link(result.id) : '';
-  const message=result.error || (result.scheduled ? 'Recent schedule and live seller check confirmed' :
-    'Live seller check confirmed. Waiting for first scheduled check');
+  const message=result.error || ('Seller renewal '+result.level+'. Last credential check '+result.outcome+'.');
   if(result.error){
     console.log('::error title=Mercado Libre connection alert::'+message+info);
     process.exitCode=1;
