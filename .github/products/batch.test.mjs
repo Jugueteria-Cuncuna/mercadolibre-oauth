@@ -240,3 +240,12 @@ test('picture pending or changed secondary is not reported as verified',async()=
   await assert.rejects(batch({...f,dryRun:false,confirmation:'APPLY '+p.digest}),/Verify/);
   assert.doesNotMatch(f.logs.join(' '),/Gallery verified/);
 });
+
+test('an expired response to a product write stops without retry or rotation',async()=>{
+  const f=fixture('prices');
+  const {digest}=await batch(f);
+  f.hook=(_,opts)=>opts.method==='PUT'?Response.json({error:'expired_token'},{status:401}):undefined;
+  await assert.rejects(batch({...f,dryRun:false,confirmation:'APPLY '+digest}),/Stopped at record/);
+  assert.equal(f.calls.filter(c=>c.method==='PUT').length,1);
+  assert.ok(f.ops.every(o=>o==='read'));
+});

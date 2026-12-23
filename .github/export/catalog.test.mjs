@@ -90,3 +90,34 @@ for (const [name, configure] of Object.entries({
   assert.ok(f.ops.every(op=>op==='read'));
   if (name==='expired'||name==='pending') assert.equal(f.calls.length,0);
 });
+
+test('a confirmed expired GET restarts once with the rotated grant and only publishes final rows',async t=>{
+  const {withRecovery}=await import('../oauth/seller.mjs');
+  const f=fixture(t,0);
+  const box=cipher(f.secret,'987');
+  let posts=0,cycles=0;
+  const relay=async(op,b)=>{
+    if(op==='read')return {...f.saved};
+    assert.equal(op,'save');
+    assert.equal(b.version,f.saved.version);
+    f.saved.envelope=b.envelope;
+    return {version:++f.saved.version};
+  };
+  const http=async(url,opts)=>{
+    if(url.endsWith('/users/me'))return {id:987,site_id:'MLC'};
+    assert.equal(opts.method,'POST');
+    posts++;
+    return {user_id:987,access_token:'fresh',refresh_token:'next',expires_in:21600};
+  };
+  const count=await withRecovery(async relay=>{
+    cycles++;
+    return exportCatalog({...f,relay,http:async(url,opts)=>{
+      assert.equal(opts.method,'GET');
+      if(opts.headers.Authorization==='Bearer fixture-access')return Response.json({error:'expired_token'},{status:401});
+      assert.equal(opts.headers.Authorization,'Bearer fresh');
+      return Response.json(url.endsWith('/users/me')?{id:987,site_id:'MLC'}:{paging:{total:0},results:[]});
+    }});
+  },{secret:f.secret,relay,http,report:async()=>{},now:f.now,sleep:f.sleep});
+  assert.deepEqual([cycles,posts,count],[2,1,0]);
+  assert.equal(box.open(f.saved.envelope).refresh_token,'next');
+});

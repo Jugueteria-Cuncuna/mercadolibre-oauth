@@ -11,22 +11,26 @@
 
 ## Verificación y recuperación
 
-[Seller renewal timer](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller-clock.yml) usa solo GitHub Actions. Cada diez minutos consulta el historial de ejecuciones de GitHub. Si falta el control del intervalo de cinco horas actual, inicia `seller.yml` en `main` con `five_hour_check=true`. Solo este control accede a la conexión del vendedor. En Actions aparece como **Five-hour seller check** con el evento `workflow_dispatch`.
+[Seller renewal timer](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller-clock.yml) consulta cada cinco minutos la fecha de renovación. El objetivo es cinco horas después de la emisión de cada token de seis horas. Para registros antiguos se infiere la emisión a partir del vencimiento. El proceso utiliza la duración devuelta por Mercado Libre si cambia. La cola de GitHub puede retrasar el inicio.
 
-Los intervalos de cinco horas parten de la renovación del 23 de diciembre de 2026 a las 16:58 UTC y continúan al cruzar la medianoche. El temporizador recupera un inicio omitido en el siguiente control de GitHub. Nunca repite un intento fallido del mismo intervalo. El temporizador no recibe credenciales de Mercado Libre. Usa el permiso temporal `actions: write` únicamente en el trabajo que inicia el control.
-
-Para verificar la conexión manualmente, deja los valores por defecto y el identificador vacío. Reserva **Scheduled connection check only** para el temporizador. No se puede combinar con una vinculación, una exportación, una auditoría ni cambios de productos. Revisa el paso **Verify hosted connection** para confirmar el resultado real.
-
-**Connection watchdog** revisa cada ejecución y tiene un control horario de solo lectura al minuto 30 UTC. Avisa si el último control automático falló o si pasaron más de cinco horas y media sin uno. Las ejecuciones manuales normales y los cambios de archivos no reinician ese plazo. Si falta un control, revisa **Seller renewal timer** y ejecuta **Run workflow** en ese temporizador para comprobar si corresponde iniciar el control. GitHub puede retrasar u omitir ejecuciones programadas. Si el repositorio público pasa 60 días sin actividad, revisa que los flujos programados sigan habilitados.
+El temporizador consulta solo metadatos. Cuando corresponde, solicita **Five-hour seller check** en main. El trabajador relee el registro cifrado, decide si corresponde renovar y valida el perfil MLC. Una ejecución cancelada antes del intercambio puede recuperarse en otro control. Se espacian los intentos repetidos. Cada cambio de credenciales usa la versión de la fila y un identificador único de operación. El flujo de despliegue comprueba la sesión sin renovar.
 
 | Resultado | Significado |
 | --- | --- |
-| pending | Todavía falta autorizar la cuenta. |
-| connected | Se validaron el vendedor y el sitio MLC. Se guardó y releyó la conexión cifrada. |
-| verified | Se comprobó el acceso vigente con una lectura del perfil del vendedor. |
-| renewed | Se renovaron las credenciales, se confirmó la escritura y se validó el acceso renovado. |
+| pending | Falta autorizar la cuenta. |
+| connected | Se validó la primera autorización. |
+| verified | Se comprobó el acceso vigente. La fecha de renovación se conserva. |
+| renewed | Se guardó y releyó el nuevo par y se verificó el vendedor. |
+| recovered | Se recuperó una lectura tras confirmar la caducidad. |
+| blocked | El resultado del intercambio es incierto o el proveedor rechazó la credencial. Se impide el reintento. |
 
-El control automático renueva el acceso cuando quedan cinco horas y media o menos para cubrir el siguiente intervalo con 30 minutos de margen. En los controles manuales normales y los de código se mantienen las dos horas de margen. No canceles una renovación en curso. Si se perdió la respuesta durante la rotación, se revocó el permiso o cambió el secreto, inicia una vinculación nueva y marca la opción de reemplazo. No repitas una autorización anterior. El diagnóstico de credenciales de aplicación es independiente de la vinculación del vendedor. Un aviso de `unsupported_grant_type` indica que el proveedor no admite el flujo `client_credentials`. Usa el resultado de `seller.yml` para comprobar la conexión.
+Antes del único POST de renovación se guarda la marca cifrada EXCHANGE_STARTED. Si falta la confirmación del almacenamiento se comprueba la revisión y se reintenta únicamente la misma escritura. Si se perdió la respuesta del proveedor, nunca repitas el POST. Revisa la causa y, si es necesario, vuelve a vincular con consentimiento nuevo y la opción de reemplazo. Un 401 de permisos o un 403 requiere diagnóstico. Una caducidad confirmada permite reiniciar la lectura una sola vez. Nunca se repite una operación de escritura de productos.
+
+**Connection watchdog** revisa el resultado del vendedor al finalizar y cada diez minutos. Supabase comprueba el vencimiento cada cinco minutos mediante `mlc-renewal-watch-v1`. Registra una solicitud de recuperación si pasan cinco minutos desde el objetivo sin una rotación confirmada. Los niveles de aviso, crítico y emergencia corresponden a 15, 30 y 45 minutos de atraso para una vigencia de seis horas. El temporizador de respaldo debe ejecutar únicamente `seller-clock.yml` en main. Nunca debe ejecutar un lote ni reenviar tokens. Si GitHub desactiva los horarios tras 60 días de inactividad pública, revisa los permisos del temporizador.
+
+El esquema de referencia está en `.github/renewal/monitor.sql`. La función independiente `mlc-renewal-health` verifica la identidad OIDC de cada flujo en main. Los lectores solo reciben fechas y estado. Las actualizaciones requieren la identidad de seller.yml y la revisión vigente. No hay tokens en el historial de monitoreo.
+
+Para verificar el proceso sin credenciales ejecuta `bash .github/renewal/test.sh`. En un entorno de pruebas con PostgreSQL disponible, `bash .github/renewal/database-test.sh` comprueba los plazos en una base temporal aislada.
 
 ## Almacenamiento
 
@@ -36,13 +40,13 @@ La función `mlc-standalone` usa un esquema independiente en el proyecto Supabas
 
 La función se despliega por separado con verificación OIDC propia. La migración de referencia requiere el identificador esperado del vendedor como parámetro privado. No publiques ese valor en el repositorio.
 
-## Exportar publicaciones sin renovar la conexión
+## Exportar publicaciones
 
-En el [flujo del vendedor](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller.yml) elige **Run workflow** en **main** y marca solo **Export all listings without renewal** (`export_catalog`). Deja vacío el identificador de vinculación y desactiva el reemplazo. Esta opción es manual y está desactivada por defecto.
+En el [flujo del vendedor](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller.yml) elige **Run workflow** en **main** y marca solo **Export listings** (`export_catalog`). Deja vacío el identificador de vinculación y desactiva el reemplazo. Esta opción es manual y está desactivada por defecto.
 
 **El repositorio es público.** Cualquier persona con acceso de lectura y sesión en GitHub puede descargar el archivo durante su retención de un día. El artefacto `products-<ejecución>-<intento>` contiene `products.csv` para editar en una planilla y `products.jsonl` en texto plano con una línea por publicación, incluidos precios, cantidades, ventas y variaciones. No incluye el perfil del vendedor ni las credenciales.
 
-El proceso consulta el perfil y las publicaciones con GET, sin filtrar por estado. Comprueba la cuenta MLC, los identificadores únicos, la titularidad, la cantidad total y la versión de la conexión. No solicita ni guarda tokens nuevos. Si el acceso venció, espera al próximo control automático. Si la consulta quedó incompleta, repite la exportación. El archivo representa las publicaciones observadas durante el recorrido. Las cantidades pueden cambiar mientras se ejecuta.
+El proceso consulta el perfil y las publicaciones con GET, sin filtrar por estado. Comprueba la cuenta MLC, los identificadores únicos, la titularidad, la cantidad total y la versión de la conexión. Si se confirma el vencimiento, el coordinador recupera el acceso y reinicia una vez la lectura completa. Si la consulta quedó incompleta, repite la exportación. El archivo representa las publicaciones observadas durante el recorrido. Las cantidades pueden cambiar mientras se ejecuta.
 
 Para ejecutar las pruebas locales sin credenciales, usa `node --test .github/export/catalog.test.mjs`.
 
@@ -87,7 +91,7 @@ Cuando no sea posible usar la interfaz de ejecución manual, se permite una sola
 
 ## Revisar la calidad sin cambiar publicaciones
 
-En [Mercado Libre seller connection](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller.yml) usa **Run workflow** en **main**. Marca **Audit listings with GET only** (`quality_audit`) y deja las demás opciones en sus valores predeterminados. Es una operación manual. El informe se prepara a partir de una lectura nueva del catálogo, sin renovar el acceso. Puedes seleccionar además la exportación para descargar el catálogo de la misma consulta.
+En [Mercado Libre seller connection](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller.yml) usa **Run workflow** en **main**. Marca **Audit listings with GET** (`quality_audit`) y deja las demás opciones en sus valores predeterminados. Es una operación manual. El informe se prepara a partir de una lectura nueva del catálogo, con la misma recuperación de lectura que la exportación. Puedes seleccionar además la exportación para descargar el catálogo de la misma consulta.
 
 El artefacto público `quality-…` se conserva un día y contiene cuatro archivos.
 

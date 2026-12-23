@@ -50,4 +50,4 @@ jobs:
       - name: Start only the scheduled seller check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh workflow run seller.yml --repo Jugueteria-Cuncuna/mercadolibre-oauth --ref main -f five_hour_check=true
+        run: gh workflow run seller.yml --repo Jugueteria-Cuncuna/mercadolibre-oauth --ref main -f five_hour_check=true -f dry_run=true
