@@ -1,5 +1,5 @@
 // Manual catalog export. No OAuth exchanges, pairing or credential writes.
-import {openSync, closeSync, writeFileSync, renameSync, rmSync} from 'node:fs';
+import {readFileSync, openSync, closeSync, writeFileSync, renameSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
@@ -81,7 +81,7 @@ async function details(get, ids) {
   return found;
 }
 
-export async function exportCatalog({secret, directory, relay = relayClient(), http = fetch, now = Date.now, sleep = wait}) {
+export async function exportCatalog({secret, directory, audit=false, relay = relayClient(), http = fetch, now = Date.now, sleep = wait}) {
   const first = await relay('read');
   const {seller, envelope, version} = first;
   check(typeof seller === 'string' && /^[0-9]+$/.test(seller) && envelope && Number.isSafeInteger(version),
@@ -90,14 +90,14 @@ export async function exportCatalog({secret, directory, relay = relayClient(), h
   const token = grant.access_token;
   check(!grant.pending && typeof token === 'string' && token && !/\s/.test(token) &&
     Number.isSafeInteger(grant.expires), 'Existing connection is incomplete.');
-  async function get(path, stage, optional = []) {
+  async function get(path, stage, optional = [], withStatus = false) {
     for (let attempt = 0; ; attempt++) {
       check(grant.expires > now() + 15000, 'Access token expired or expiring. No renewal attempted.');
       const r = await http(api + path, {method:'GET', redirect:'error', signal:AbortSignal.timeout(20000),
         headers:{Authorization:'Bearer ' + token}});
       if (optional.includes(r.status)) {
         await r.body?.cancel();
-        return null;
+        return withStatus ? {status:r.status} : null;
       }
       if (attempt < 3 && [429,500,502,503,504].includes(r.status)) {
         await r.body?.cancel();
@@ -107,7 +107,7 @@ export async function exportCatalog({secret, directory, relay = relayClient(), h
         continue;
       }
       check(r.ok, stage + ' failed (HTTP ' + r.status + ').');
-      return r.json();
+      return withStatus ? {status:r.status, data:await r.json()} : r.json();
     }
   }
   const me = await get('/users/me', 'Seller verification');
@@ -136,6 +136,13 @@ export async function exportCatalog({secret, directory, relay = relayClient(), h
     } finally {
       closeSync(fd);
     }
+    if (audit) {
+      const {collect} = await import('../quality/collect.mjs');
+      await collect({source:partial,directory,get,now,sleep});
+      const evidence = readFileSync(join(directory,'evidence.json'),'utf8');
+      check(![token,grant.refresh_token,secret,envelope].some(s=>s && evidence.includes(s)) &&
+        !/APP_USR-|Bearer\s|(?:access_token|refresh_token|client_secret)=/i.test(evidence),'Unexpected credential in quality data.');
+    }
     const last = await relay('read');
     check(last.version === version && last.seller === seller && last.envelope === envelope,
       'Stored connection changed during export.');
@@ -150,9 +157,9 @@ export async function exportCatalog({secret, directory, relay = relayClient(), h
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const env = process.env;
-    check(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && env.EXPORT_CATALOG === 'true' &&
+    check(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && (env.EXPORT_CATALOG === 'true' || env.QUALITY_AUDIT === 'true') &&
       !env.PAIRING && env.REPLACE !== 'true', 'Select only export. Leave pairing empty and replacement off.');
-    const count = await exportCatalog({secret:env.MELI_CLIENT_SECRET, directory:env.RUNNER_TEMP});
+    const count = await exportCatalog({secret:env.MELI_CLIENT_SECRET, directory:env.RUNNER_TEMP, audit:env.QUALITY_AUDIT==='true'});
     console.log('Verified seller and unchanged grant. Exported ' + count + ' unique listings matching scan total.');
   } catch (error) {
     // Do not log exception details, URLs, seller profile or API response bodies on this public runner.

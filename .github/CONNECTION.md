@@ -73,3 +73,17 @@ En **Verify hosted connection**, revisa el resumen `DRY RUN`, el número de camb
 **Solo para aplicar cambios reales**, vuelve a ejecutar el mismo lote, desmarca **dry_run** y escribe `APPLY`, un espacio y el código de 64 caracteres de `Batch fingerprint` en **confirmation**. Los cambios de datos relevantes invalidan la confirmación. Revisa primero los resultados y permisos de venta. No se reintentan escrituras. Si falla un lote, comprueba la última fila y las anteriores antes de preparar otro. Repetir una importación puede duplicar publicaciones.
 
 Pruebas sin conexión ni credenciales mediante `node --test .github/products/batch.test.mjs`.
+
+## Revisar la calidad sin cambiar publicaciones
+
+En [Mercado Libre seller connection](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller.yml) usa **Run workflow** en **main**. Marca **Audit listings with GET only** (`quality_audit`) y deja las demás opciones en sus valores predeterminados. Es una operación manual. El informe se prepara a partir de una lectura nueva del catálogo, sin renovar el acceso. Puedes seleccionar además la exportación para descargar el catálogo de la misma consulta.
+
+El artefacto público `quality-…` se conserva un día y contiene tres archivos.
+
+- **summary.md** muestra el alcance y los totales. Los indicadores pueden solaparse.
+- **quality.csv** contiene una fila por publicación. Filtra por prioridad y revisa primero las activas con campos requeridos o alertas. Los faltantes se contrastan con los [atributos de la categoría](https://developers.mercadolibre.cl/atributos). Un atributo condicional requiere comprobación manual. No se envía la publicación a validar por POST.
+- **review.csv** contiene propuestas de nombre de familia para revisar. Se añade la marca existente solo a nombres breves de publicaciones activas, fuera de catálogo y sin otros avisos vinculados. Verifica que la marca, el nombre y la variante coincidan con el producto y que la marca no se repita en el título generado. La columna aprobado sirve solo para tu revisión. Nada se aplica automáticamente.
+
+Para ensayar una corrección aprobada, copia únicamente su `id` y el nombre verificado a `new_family_name` en la [plantilla de actualización](products/templates/update.csv). Usa **update** con **dry_run** activado en una ejecución separada. Revisa fotos y atributos en Mercado Libre. Si falta el GTIN, consulta el empaque o fabricante y verifica si procede indicar una razón de ausencia. Nunca inventes identificadores ni edades.
+
+El [puntaje de Mercado Libre](https://developers.mercadolibre.cl/calidad-de-publicaciones) corresponde al producto cuando hay un User Product. Los avisos vinculados pueden compartirlo. Las acciones de una oferta específica solo aparecen en su fila. Una sola foto y un nombre breve son señales editoriales, no necesariamente infracciones. Las recomendaciones de financiación y envío pueden tener costos. Las descripciones se comprueban sin guardar su texto. Un 404, una consulta sin permiso o un dato fuera del tiempo de consulta no cuentan como un campo obligatorio vacío. Consulta la cobertura antes de interpretar los resultados.
