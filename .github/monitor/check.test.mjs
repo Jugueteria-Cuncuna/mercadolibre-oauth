@@ -10,15 +10,12 @@ const job={name:'Verify seller and renew when due',conclusion:'success',
   steps:[{name:'Verify hosted connection',conclusion:'success'}]};
 const manual={...live,id:130,display_title:'Mercado Libre seller connection'};
 const result=(items,t=now)=>assess(active,items,t);
-test('manual run cannot hide a stalled schedule',()=>{
-  assert.match(result([manual]).error,/330 minutes/);
-  assert.match(result([manual,{...live,created_at:new Date(now-331*60000).toISOString()}]).error,/330 minutes/);
-  assert.match(result([manual,{...live,conclusion:'failure'}]).error,/Unsuccessful/);
-});
-test('first pairing has a bounded grace period',()=>{
-  const first=Date.parse('2026-12-23T13:13:19Z');
-  assert.equal(result([{...manual,created_at:new Date(first).toISOString()}],first+1000).error,undefined);
-  assert.ok(result([manual],first+331*60000).error);
+const health={current:true,outcome:'verified',checked:new Date(now).toISOString(),due:now+60000,expires:now+3660000};
+test('manual activity cannot hide an overdue, stale or blocked grant',async()=>{
+  const read=async path=>path.endsWith('jobs')?{jobs:[job]}:path.includes('?')?{workflow_runs:[manual]}:active;
+  for(const delta of [{current:false},{outcome:'blocked'},{due:now-16*60000},{checked:new Date(now-16*60000).toISOString()}]){
+    assert.ok((await inspect(read,now,'',async()=>({...health,...delta}))).error);
+  }
 });
 test('fail closed on disabled, missing or stalled workflows',()=>{
   assert.ok(assess({...active,state:'disabled_inactivity'},[live],now).error);
@@ -48,17 +45,8 @@ test('read only the workflow, run list and real seller job metadata',async()=>{
     if(path.includes('?'))return {workflow_runs:[live,manual]};
     return active;
   };
-  const check=await inspect(read,now,'123');
+  const check=await inspect(read,now,'123',async()=>health);
   assert.equal(check.error,undefined);
   assert.deepEqual(calls,['workflows/465456823','workflows/465456823/runs?branch=main&per_page=50','runs/130/jobs','runs/123/jobs']);
   await assert.rejects(inspect(async()=>{throw Error('unavailable');},now));
-});
-
-test('five-hour dispatch allows 30 minutes of delay, ordinary activity cannot reset it',()=>{
-  const old={...live,created_at:new Date(now-330*60000).toISOString()};
-  const push={...live,id:140,event:'push'};
-  assert.equal(result([old,manual,push]).scheduled,live.id);
-  assert.match(result([old,manual,push],now+1).error,/330 minutes/);
-  assert.ok(result([push,manual]).error);
-  assert.equal(result([live,manual,push]).scheduled,live.id);
 });

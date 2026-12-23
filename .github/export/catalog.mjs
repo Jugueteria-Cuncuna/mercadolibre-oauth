@@ -1,9 +1,10 @@
-// Manual catalog export. No OAuth exchanges, pairing or credential writes.
+import {Expired,expired} from '../oauth/recovery.mjs';
+// Manual catalog export. Only the CLI coordinator may recover a confirmed expiry once.
 import {readFileSync, openSync, closeSync, writeFileSync, renameSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
-import {cipher, relayClient} from '../oauth/seller.mjs';
+import {cipher, relayClient, withRecovery} from '../oauth/seller.mjs';
 
 const api = 'https://api.mercadolibre.com';
 const itemId = /^MLC[0-9]+$/;
@@ -92,9 +93,11 @@ export async function exportCatalog({secret, directory, audit=false, relay = rel
     Number.isSafeInteger(grant.expires), 'Existing connection is incomplete.');
   async function get(path, stage, optional = [], withStatus = false) {
     for (let attempt = 0; ; attempt++) {
+      if(grant.expires<=now())throw Object.assign(new Expired('Expired.'),{revision:version});
       check(grant.expires > now() + 15000, 'Access token expired or expiring. No renewal attempted.');
       const r = await http(api + path, {method:'GET', redirect:'error', signal:AbortSignal.timeout(20000),
         headers:{Authorization:'Bearer ' + token}});
+      if(await expired(r))throw Object.assign(new Expired('Expired.'),{revision:version});
       if (optional.includes(r.status)) {
         await r.body?.cancel();
         return withStatus ? {status:r.status} : null;
@@ -159,8 +162,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const env = process.env;
     check(env.GITHUB_EVENT_NAME === 'workflow_dispatch' && (env.EXPORT_CATALOG === 'true' || env.QUALITY_AUDIT === 'true') &&
       !env.PAIRING && env.REPLACE !== 'true', 'Select only export. Leave pairing empty and replacement off.');
-    const count = await exportCatalog({secret:env.MELI_CLIENT_SECRET, directory:env.RUNNER_TEMP, audit:env.QUALITY_AUDIT==='true'});
-    console.log('Verified seller and unchanged grant. Exported ' + count + ' unique listings matching scan total.');
+    const secret=env.MELI_CLIENT_SECRET;
+    const count=await withRecovery(relay=>exportCatalog({relay,secret,directory:env.RUNNER_TEMP,
+      audit:env.QUALITY_AUDIT==='true'}),{secret});
+    console.log('Verified seller and final grant. Exported ' + count + ' unique listings matching scan total.');
   } catch (error) {
     // Do not log exception details, URLs, seller profile or API response bodies on this public runner.
     console.error('::error::' + (error instanceof ExportError ? error.message : 'Catalog export failed. No file published.'));

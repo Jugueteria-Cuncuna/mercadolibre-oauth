@@ -8,7 +8,8 @@ const edge='https://yzkgzjhbpzjspvfzkqkn.supabase.co/functions/v1/mlc-standalone
 const api='https://api.mercadolibre.com';
 const b64=x=>Buffer.from(x).toString('base64url');
 const random=()=>randomBytes(32).toString('hex');
-class SafeError extends Error {}
+import {SafeError,Expired,expired,retryRead,timing} from './recovery.mjs';
+import {health} from '../monitor/health.mjs';
 function requireThat(ok,msg){if(!ok)throw new SafeError(msg);}
 const tokenOK=t=>typeof t==='string' && t.length>0 && !/\s/.test(t);
 
@@ -36,7 +37,16 @@ export function cipher(secret,seller){
 
 async function request(url,options,stage){
   const r=await fetch(url,{...options,redirect:'error',signal:AbortSignal.timeout(18000)});
-  requireThat(r.ok,stage+' failed (HTTP '+r.status+').');
+  if(!r.ok){
+    if(stage==='Seller verification' && await expired(r))throw new Expired('Access token expired.');
+    const code=stage==='Token exchange'?(await r.json().catch(()=>null))?.error:null;
+    const reason=['invalid_grant','invalid_client','unauthorized_client'].includes(code)?' '+code:'';
+    const e=new SafeError(stage+' failed (HTTP '+r.status+').'+reason);
+    const after=Number(r.headers.get('retry-after')||0);
+    e.transient=[429,500,502,503,504].includes(r.status) && after>=0 && after<=60;
+    if(after>0)e.retryAfter=after*1000;
+    throw e;
+  }
   return r.json();
 }
 export function relayClient(){
@@ -54,24 +64,47 @@ export function relayClient(){
   };
 }
 
-export async function run({secret,pairing='',pkce=false,replace=false,fiveHourCheck=false,relay=relayClient(),http=request,now=Date.now,sleep=delay}){
+export async function run({secret,pairing='',pkce=false,replace=false,verifyOnly=false,expiredVersion,report=async()=>{},relay=relayClient(),http=request,now=Date.now,sleep=delay}){
   requireThat(tokenOK(secret),'Configure MELI_CLIENT_SECRET.');
-  const first=await relay('read');
+  const read=()=>retryRead(()=>relay('read'),sleep);
+  const first=await read();
   const {seller}=first;
   requireThat(/^\d+$/.test(seller) && Number.isSafeInteger(first.version),'Invalid storage configuration.');
   const box=cipher(secret,seller);
   let version=first.version;
+  let previous=first.envelope;
+  // Reconcile lost storage acknowledgments with the identical ciphertext and revision.
+  // Never retry the provider POST. Reject every competing version, even after a timeout.
   async function save(data){
     const envelope=box.seal(data);
-    const written=await relay('save',{version,envelope});
-    const saved=await relay('read');
-    requireThat(written.version===version+1 && saved.version===written.version &&
-      saved.envelope===envelope && saved.seller===seller,'Encrypted state verification failed.');
-    version=written.version;
-    return box.open(saved.envelope);
+    for(let i=0;i<3;i++){
+      let ack;
+      try{ack=await relay('save',{version,envelope})}catch{}
+      let saved;
+      try{saved=await read()}catch{if(i===2)throw new SafeError('Storage unavailable. Check rotation status.');}
+      if(saved){
+        requireThat(saved.seller===seller,'Unexpected storage identity.');
+        if(saved.version===version+1 && saved.envelope===envelope){
+          requireThat(!ack||ack.version===saved.version,'Storage acknowledgement mismatch.');
+          version=saved.version;
+          previous=envelope;
+          return box.open(envelope);
+        }
+        requireThat(saved.version===version && saved.envelope===previous && !ack,'Encrypted state verification failed.');
+      }
+      if(i<2)await sleep(1000*2**i);
+    }
+    throw new SafeError('Encrypted state verification failed.');
+  }
+  async function finish(data,outcome){
+    await report({op:'report',revision:version,outcome,...timing(data)});
+    return outcome;
+  }
+  async function blocked(){
+    await report({op:'report',revision:version,outcome:'blocked'}).catch(()=>{});
   }
   async function verify(data){
-    const user=await http(api+'/users/me',{headers:{Authorization:'Bearer '+data.access_token}},'Seller verification');
+    const user=await retryRead(()=>http(api+'/users/me',{headers:{Authorization:'Bearer '+data.access_token}},'Seller verification'),sleep);
     requireThat(String(user.id)===seller && user.site_id==='MLC','Unexpected seller or site.');
   }
   async function exchange(fields){
@@ -79,7 +112,8 @@ export async function run({secret,pairing='',pkce=false,replace=false,fiveHourCh
       body:new URLSearchParams({...fields,client_id:app,client_secret:secret})},'Token exchange');
     requireThat(String(t.user_id)===seller && tokenOK(t.access_token) && tokenOK(t.refresh_token) &&
       Number.isSafeInteger(t.expires_in) && t.expires_in>60,'Invalid token response, seller or offline access.');
-    return {access_token:t.access_token,refresh_token:t.refresh_token,expires:now()+t.expires_in*1000};
+    const issued=now();
+    return {access_token:t.access_token,refresh_token:t.refresh_token,issued,expires:issued+t.expires_in*1000};
   }
   if(pairing){
     requireThat(/^[a-f0-9]{64}$/.test(pairing),'Use the public pairing ID shown by the callback page.');
@@ -105,35 +139,62 @@ export async function run({secret,pairing='',pkce=false,replace=false,fiveHourCh
         await verify(grant);
         await save(grant);
         ok=true;
-        return 'connected';
+        return await finish(grant,'connected');
       }
       throw new SafeError('Authorization expired. Start a new pairing.');
     }finally{await relay('finish',{ok}).catch(()=>{});}
   }
   if(!first.envelope)return 'pending';
   const current=box.open(first.envelope);
-  requireThat(!current.pending && tokenOK(current.access_token) && tokenOK(current.refresh_token) &&
-    Number.isSafeInteger(current.expires),'Incomplete rotation. Reauthorize with a new pairing.');
-  // Cover the next scheduled interval and 30 minutes of queueing. A duplicate
-  // check just after a six-hour grant was saved still reuses that grant.
-  const renewWithinMinutes=fiveHourCheck ? 5*60+30 : 120;
-  if(current.expires>now()+renewWithinMinutes*60_000){
-    await verify(current);
-    return 'verified';
+  if(current.pending){
+    await blocked();
+    throw new SafeError('Incomplete rotation. Reauthorize with a new pairing.');
   }
-  // Persist a one-use marker BEFORE the POST. Never retry an uncertain rotation.
-  await save({pending:true,startedAt:now()});
-  const next=await exchange({grant_type:'refresh_token',refresh_token:current.refresh_token});
-  requireThat(next.refresh_token!==current.refresh_token,'Refresh token did not rotate.');
-  const saved=await save(next);
+  requireThat(tokenOK(current.access_token) && tokenOK(current.refresh_token) &&
+    Number.isSafeInteger(current.expires),'Invalid stored grant.');
+  // A recovery request may rotate only the exact version that received an expiry response.
+  if(expiredVersion!==undefined && expiredVersion!==version){
+    await verify(current);
+    return finish(current,'verified');
+  }
+  if(verifyOnly || (expiredVersion===undefined && now()<timing(current).due)){
+    try{
+      await verify(current);
+      return await finish(current,'verified');
+    }catch(e){
+      if(verifyOnly || !(e instanceof Expired))throw e;
+    }
+  }
+  const operation=random();
+  // PREPARING is local. Persist the exclusive marker before starting the exchange.
+  await save({pending:true,phase:'EXCHANGE_STARTED',operation,startedAt:now()});
+  let next;
+  try{
+    next=await exchange({grant_type:'refresh_token',refresh_token:current.refresh_token});
+    requireThat(next.refresh_token!==current.refresh_token,'Refresh token did not rotate.');
+  }catch(e){
+    await blocked();
+    throw e;
+  }
+  // PERSISTING. A failure after this point can only retry storage, never OAuth.
+  const saved=await save({...next,operation});
   await verify(saved);
-  return 'renewed';
+  return finish(saved,expiredVersion===undefined?'renewed':'recovered');
+}
+
+// Only restart a read phase once. Never re-run a product write or reuse a stale approval.
+export async function withRecovery(task,{secret,relay=relayClient(),http=request,report=health,now=Date.now,sleep=delay}){
+  try{return await task(relay)}catch(e){
+    if(!(e instanceof Expired) || !Number.isSafeInteger(e.revision))throw e;
+    await run({secret,relay,http,report,now,sleep,expiredVersion:e.revision});
+    return task(relay);
+  }
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
   try{
     const status=await run({secret:process.env.MELI_CLIENT_SECRET,pairing:process.env.PAIRING,
-      fiveHourCheck:process.env.FIVE_HOUR_CHECK==='true',
+      verifyOnly:process.env.GITHUB_EVENT_NAME==='push', report:health,
       pkce:process.env.PKCE==='true',replace:process.env.REPLACE==='true'});
     if(status==='pending'){
       console.log('::warning::Seller authorization pending. Open the callback page and pair once.');
