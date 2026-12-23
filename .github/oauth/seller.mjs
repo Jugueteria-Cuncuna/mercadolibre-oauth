@@ -39,7 +39,7 @@ async function request(url,options,stage){
   requireThat(r.ok,stage+' failed (HTTP '+r.status+').');
   return r.json();
 }
-function relayClient(){
+export function relayClient(){
   let jwt,deadline=0;
   return async (op,fields={})=>{
     if(Date.now()>=deadline){

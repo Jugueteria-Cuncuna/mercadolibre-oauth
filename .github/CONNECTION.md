@@ -29,3 +29,13 @@ El flujo usa Node.js, sin dependencias adicionales. Solo un trabajo de la rama p
 La función `mlc-standalone` usa un esquema independiente en el proyecto Supabase de la aplicación. Los datos del vendedor se cifran en el trabajador con una clave derivada del secreto de la aplicación. Cambiar ese secreto requiere volver a autorizar la cuenta. Restringe quién puede cambiar los flujos y ejecutar código en la rama principal.
 
 La función se despliega por separado con verificación OIDC propia. La migración de referencia requiere el identificador esperado del vendedor como parámetro privado. No publiques ese valor en el repositorio.
+
+## Exportar publicaciones sin renovar la conexión
+
+En el [flujo del vendedor](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller.yml) elige **Run workflow** en **main** y marca solo **Export all listings without renewal** (`export_catalog`). Deja vacío el identificador de vinculación y desactiva el reemplazo. Esta opción es manual y está desactivada por defecto.
+
+**El repositorio es público.** Cualquier persona con acceso de lectura y sesión en GitHub puede descargar el archivo durante su retención de un día. El artefacto `products-<ejecución>-<intento>` contiene `products.jsonl` en texto plano con una línea por publicación, incluidos precios, cantidades, ventas y variaciones. No incluye el perfil del vendedor ni las credenciales.
+
+El proceso consulta el perfil y las publicaciones con GET, sin filtrar por estado. Comprueba la cuenta MLC, los identificadores únicos, la titularidad, la cantidad total y la versión de la conexión. No solicita ni guarda tokens nuevos. Si el acceso venció, espera al próximo control horario. Si la consulta quedó incompleta, repite la exportación. El archivo representa las publicaciones observadas durante el recorrido. Las cantidades pueden cambiar mientras se ejecuta.
+
+Para ejecutar las pruebas locales sin credenciales, usa `node --test .github/export/catalog.test.mjs`.
