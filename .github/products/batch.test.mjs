@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cipher} from '../oauth/seller.mjs';
+import {batch,parseCSV,inputCSV} from './batch.mjs';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, writeFileSync, readFileSync, rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+
+const examples={
+  import:'family_name;category_id;price;available_quantity;picture_url;sku\r\n"Muñeca; azul";MLC123;17000;4;https://example.org/item.jpg;0012',
+  prices:'id,new_price\nMLC123,16000',
+  inventory:'\ufeffid;new_quantity\r\nMLC123;0',
+  update:'id,new_status\nMLC123,paused'
+};
+function fixture(op) {
+  const secret='test-only-secret', seller='987', calls=[], ops=[], logs=[];
+  const envelope=cipher(secret,seller).seal({access_token:'access-synthetic',refresh_token:'refresh-synthetic',expires:120000});
+  const f={op,csv:examples[op],secret,now:()=>0,calls,ops,logs,log:m=>logs.push(m),
+    stored:{version:11,seller,envelope},item:{id:'MLC123',site_id:'MLC',seller_id:987,user_product_id:'MLCU1',
+      status:'active',family_name:'Original',price:15000,available_quantity:5,currency_id:'CLP'},
+    relay:async op=>{ops.push(op);assert.equal(op,'read');return {...f.stored};},
+    http:async(url,o)=>{
+      const u=new URL(url);
+      assert.equal(u.origin,'https://api.mercadolibre.com');
+      assert.equal(o.headers.Authorization,'Bearer access-synthetic');
+      assert.equal(o.redirect,'error');
+      calls.push({method:o.method,path:u.pathname,body:o.body && JSON.parse(o.body)});
+      if (f.hook) {
+        const res=f.hook(u,o);
+        if(res) return res;
+      }
+      if(o.method!=='GET')return Response.json({...f.item,...JSON.parse(o.body)});
+      if(u.pathname==='/users/me')return Response.json({id:987,site_id:'MLC'});
+      if(u.pathname==='/categories/MLC123')return Response.json({id:'MLC123',children_categories:[]});
+      if(u.pathname==='/pricing-automation/users/987/items')return Response.json({items:[],paging:{total:0}});
+      if(u.pathname.endsWith('/description'))return Response.json({plain_text:'Original'});
+      assert.match(u.pathname,/^\/items\/MLC\d+$/);
+      return Response.json({...f.item,id:u.pathname.split('/').pop()});
+    }};
+  return f;
+}
+
+for(const op of Object.keys(examples)){
+  test(op+' preview uses only GET and rechecks the stored grant', async()=>{
+    const f=fixture(op);
+    const res=await batch(f);
+    assert.equal(res.planned,1);
+    assert.equal(res.writes,0);
+    assert.ok(f.calls.every(c=>c.method==='GET'));
+    assert.deepEqual(f.ops,['read','read']);
+    assert.doesNotMatch(f.logs.join(' '),/synthetic|secret|Muñeca/);
+  });
+  test(op+' simulated apply needs matching confirmation and sends only planned fields',async()=>{
+    const f=fixture(op);
+    const {digest}=await batch(f);
+    const res=await batch({...f,dryRun:false,confirmation:'APPLY '+digest});
+    assert.equal(res.writes,1);
+    const call=f.calls.at(-1);
+    assert.equal(call.method,op==='import'?'POST':'PUT');
+    assert.equal(call.path,op==='import'?'/items':'/items/MLC123');
+    if(op==='import') {
+      assert.equal(call.body.attributes[0].value_name,'0012');
+      assert.equal(call.body.family_name,'Muñeca; azul');
+    } else assert.deepEqual(call.body,{inventory:{available_quantity:0},prices:{price:16000},update:{status:'paused'}}[op]);
+  });
+}
+test('only the chosen nonempty edits in a mixed CSV are selected',()=>{
+  const text='id;new_price;new_quantity;new_description\nMLC1;15;;\nMLC2;;0;"línea 1\nlínea 2"';
+  assert.deepEqual(parseCSV('prices',text),[{record:2,values:{id:'MLC1',new_price:'15'}}]);
+  assert.equal(parseCSV('update',text)[0].values.new_description,'línea 1\nlínea 2');
+});
+test('description uses the description resource', async()=>{
+  const f=fixture('update');
+  f.csv='id;new_description\nMLC123;texto';
+  const {digest}=await batch(f);
+  await batch({...f,dryRun:false,confirmation:'APPLY '+digest});
+  assert.deepEqual(f.calls.at(-1),{path:'/items/MLC123/description',method:'PUT',body:{plain_text:'texto'}});
+});
+for(const [name,setup] of Object.entries({
+  'missing confirmation':f=>{f.dryRun=false;},
+  'wrong confirmation':f=>{f.dryRun=false;f.confirmation='APPLY '+'0'.repeat(64);},
+  'replayed write':f=>{f.dryRun=false;f.attempt='2';f.confirmation='APPLY '+'0'.repeat(64);},
+  'duplicate header':f=>{f.csv='id,id,new_quantity\nMLC1,MLC2,4';},
+  'blank rows':f=>{f.csv='id,new_quantity\nMLC1,';},
+  'noninteger':f=>{f.csv='id,new_quantity\nMLC1,1.2';},
+  'negative stock':f=>{f.csv='id,new_quantity\nMLC1,-1';},
+  'shared pool':f=>{f.csv='id,new_quantity\nMLC1,2\nMLC2,3';},
+  'unsafe input':f=>{f.csv='id,new_quantity,access_token\nMLC1,2,secret';},
+  'other owner':f=>{f.item.seller_id=88;},
+  'expired':f=>{f.now=()=>120000;},
+  'stale CSV':f=>{f.csv='id,new_quantity,available_quantity\nMLC1,2,100';},
+  'changed connection':f=>{f.hook=()=>{f.stored.version++};},
+  'automation':f=>{f.op='prices';f.csv=examples.prices;f.hook=u=>u.pathname.includes('pricing-automation') &&
+    Response.json({items:['MLC123'],paging:{total:1}});},
+  'import with ID':f=>{f.op='import';f.csv='id;'+examples.import.replace('\r\n','\r\nMLC123;');},
+  'expired token response':f=>{f.hook=()=>new Response('sensitive',{status:401});}
+})){
+  test(name+' fails without writes',async()=>{
+    const f=fixture('inventory');setup(f);
+    await assert.rejects(batch(f));
+    assert.ok(f.calls.every(c=>c.method==='GET'));
+    assert.ok(f.ops.every(op=>op==='read'));
+  });
+}
+test('price changing between preview and apply invalidates confirmation',async()=>{
+  const f=fixture('prices');
+  const {digest}=await batch(f);
+  f.item.price++;
+  await assert.rejects(batch({...f,dryRun:false,confirmation:'APPLY '+digest}),/Preview again/);
+  assert.ok(f.calls.every(c=>c.method==='GET'));
+});
+test('CSV export neutralizes spreadsheet formulas and preserves zeros',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'csv-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=join(dir,'data');
+  writeFileSync(file,JSON.stringify({id:'MLC1',title:'=2+2',available_quantity:0,attributes:[{id:'SELLER_SKU',value_name:'00123'}]}));
+  const proc=spawnSync('python3',['-I','.github/products/csv_tool.py','export',file,file+'.csv']);
+  assert.equal(proc.status,0);
+  assert.match(readFileSync(file+'.csv','utf8'),/MLC1;00123;'=2\+2;0;/);
+});
+
+test('one-line web form supports literal line breaks',()=>{
+  assert.equal(parseCSV('prices',inputCSV('id;new_price\\nMLC1;1200'))[0].values.new_price,'1200');
+});

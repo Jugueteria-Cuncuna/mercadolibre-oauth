@@ -34,8 +34,42 @@ La función se despliega por separado con verificación OIDC propia. La migraci�
 
 En el [flujo del vendedor](https://github.com/Jugueteria-Cuncuna/mercadolibre-oauth/actions/workflows/seller.yml) elige **Run workflow** en **main** y marca solo **Export all listings without renewal** (`export_catalog`). Deja vacío el identificador de vinculación y desactiva el reemplazo. Esta opción es manual y está desactivada por defecto.
 
-**El repositorio es público.** Cualquier persona con acceso de lectura y sesión en GitHub puede descargar el archivo durante su retención de un día. El artefacto `products-<ejecución>-<intento>` contiene `products.jsonl` en texto plano con una línea por publicación, incluidos precios, cantidades, ventas y variaciones. No incluye el perfil del vendedor ni las credenciales.
+**El repositorio es público.** Cualquier persona con acceso de lectura y sesión en GitHub puede descargar el archivo durante su retención de un día. El artefacto `products-<ejecución>-<intento>` contiene `products.csv` para editar en una planilla y `products.jsonl` en texto plano con una línea por publicación, incluidos precios, cantidades, ventas y variaciones. No incluye el perfil del vendedor ni las credenciales.
 
 El proceso consulta el perfil y las publicaciones con GET, sin filtrar por estado. Comprueba la cuenta MLC, los identificadores únicos, la titularidad, la cantidad total y la versión de la conexión. No solicita ni guarda tokens nuevos. Si el acceso venció, espera al próximo control horario. Si la consulta quedó incompleta, repite la exportación. El archivo representa las publicaciones observadas durante el recorrido. Las cantidades pueden cambiar mientras se ejecuta.
 
 Para ejecutar las pruebas locales sin credenciales, usa `node --test .github/export/catalog.test.mjs`.
+
+## Importar y actualizar mediante CSV
+
+En **Run workflow** usa la rama **main**, deja desactivados la exportación y el reemplazo y no ingreses datos de vinculación. Elige una operación y mantén **dry_run** activado. Deja **confirmation** en blanco.
+
+| Operación | Plantilla | Datos |
+| --- | --- | --- |
+| `import` | [Productos nuevos](products/templates/import.csv) | Nombre de familia, categoría MLC, precio CLP entero, cantidad y URL HTTPS de imagen. Nunca incluyas un ID de publicación existente. |
+| `inventory` | [Stock](products/templates/inventory.csv) | `id` y `new_quantity` como cantidad absoluta. Cero puede pausar la publicación. |
+| `prices` | [Precios](products/templates/prices.csv) | `id` y `new_price` en pesos chilenos enteros positivos, sin símbolos ni separadores. |
+| `update` | [Publicaciones](products/templates/update.csv) | `id` y `new_status` (active o paused) o `new_family_name`. Para editar una descripción existente, usa solo `id` y `new_description` en otro lote. |
+
+Guarda en UTF-8 con coma o punto y coma. En Excel importa desde **Datos → Desde texto/CSV** y define `sku` y `gtin` como texto para conservar los ceros iniciales. En el catálogo exportado llena solo las columnas `new_*`. Las celdas vacías se omiten. El proceso solo considera las columnas de la operación elegida. Los precios y cantidades de referencia deben coincidir con la API si están en el CSV.
+
+Para importaciones se usan por defecto CLP, buy_it_now, new y gold_special. Las columnas opcionales incluyen marca, SKU y GTIN. En `attributes_json` puedes incluir una lista de atributos adicionales como `[{"id":"COLOR","value_name":"Azul"}]`. La simulación revisa el formato y la categoría mediante GET. No garantiza aceptación, comisiones ni disponibilidad de cada atributo. Verifica que los productos sean nuevos antes de una importación real.
+
+### Enviar un lote
+
+Para una prueba pequeña pega en **product_csv** el encabezado y las filas, separados por los caracteres literales `\n`. Por ejemplo, `id;new_price\nMLC123456789;15990` usa un ID ficticio. Para archivos locales usa GitHub CLI desde la raíz del repositorio. El primer comando extrae solo los cambios de stock de la planilla.
+
+```sh
+python3 .github/products/csv_tool.py prepare inventory products.csv cambios.csv
+gh workflow run seller.yml --ref main -f product_operation=inventory -f dry_run=true -F product_csv=@cambios.csv
+```
+
+GitHub limita el tamaño total de las entradas. Para lotes grandes divide el CSV o usa la ruta `batches/nombre.csv` de un archivo ya guardado en main. El repositorio y sus registros son públicos. No incluyas claves, tokens ni datos privados en archivos o entradas. Las operaciones de productos nunca renuevan la conexión.
+
+### Revisar el resultado
+
+En **Verify hosted connection**, revisa el resumen `DRY RUN`, el número de cambios y las primeras 20 operaciones. Las publicaciones activas o pausadas se verifican contra la cuenta. Se rechazan el stock compartido repetido, el stock Full, las variantes que requieren edición específica y los precios automatizados. Para cuentas con varios depósitos usa la gestión por almacén. Los cambios de stock o de nombre de familia pueden afectar publicaciones vinculadas.
+
+**Solo para aplicar cambios reales**, vuelve a ejecutar el mismo lote, desmarca **dry_run** y escribe `APPLY`, un espacio y el código de 64 caracteres de `Batch fingerprint` en **confirmation**. Los cambios de datos relevantes invalidan la confirmación. Revisa primero los resultados y permisos de venta. No se reintentan escrituras. Si falla un lote, comprueba la última fila y las anteriores antes de preparar otro. Repetir una importación puede duplicar publicaciones.
+
+Pruebas sin conexión ni credenciales mediante `node --test .github/products/batch.test.mjs`.

@@ -6,6 +6,23 @@ on:
         description: 'Export all listings without renewal. Product data and inventory visible in a public artifact for one day.'
         type: boolean
         default: false
+      product_operation:
+        description: 'CSV operation. Leave none for the original workflow or export.'
+        type: choice
+        default: none
+        options: [none, import, inventory, prices, update]
+      product_csv:
+        description: 'CSV text via CLI or batches/name.csv on main. Never enter credentials.'
+        type: string
+        required: false
+      dry_run:
+        description: 'Preview CSV changes with GET requests only. Keep checked for testing.'
+        type: boolean
+        default: true
+      confirmation:
+        description: 'Leave blank for preview. Live writes require APPLY followed by the preview fingerprint.'
+        type: string
+        required: false
       pairing:
         description: 'Pairing ID (public hash from the page, leave blank for a status check)'
         required: false
@@ -50,6 +67,9 @@ jobs:
       - name: Test read-only export with synthetic listings
         if: github.event_name == 'workflow_dispatch' && inputs.export_catalog
         run: node --test .github/export/catalog.test.mjs
+      - name: Test CSV handling and dry-run safeguards
+        if: github.event_name == 'workflow_dispatch' && inputs.product_operation && inputs.product_operation != 'none'
+        run: node --test .github/products/batch.test.mjs
   seller:
     name: Verify seller and renew when due
     needs: tests
@@ -72,17 +92,26 @@ jobs:
           PAIRING: ${{ inputs.pairing }}
           PKCE: ${{ inputs.pkce || vars.MELI_PKCE == 'true' }}
           REPLACE: ${{ inputs.replace }}
+          PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$PRODUCT_BATCH" == "true" ]]; then
+            exec node .github/products/batch.mjs
+          fi
           if [[ "$EXPORT_CATALOG" == "true" ]]; then
             exec node .github/export/catalog.mjs
           fi
           exec node .github/oauth/seller.mjs
+      - name: Build editable CSV alongside the JSON Lines export
+        if: success() && github.event_name == 'workflow_dispatch' && inputs.export_catalog
+        run: python3 -I .github/products/csv_tool.py export "$RUNNER_TEMP/products.jsonl" "$RUNNER_TEMP/products.csv"
       - name: Publish verified product file for one day
         if: success() && github.event_name == 'workflow_dispatch' && inputs.export_catalog
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: products-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/products.jsonl
+          path: |
+            ${{ runner.temp }}/products.jsonl
+            ${{ runner.temp }}/products.csv
           retention-days: 1
           if-no-files-found: error
