@@ -1,0 +1,59 @@
+name: Connection watchdog
+on:
+  workflow_run:
+    workflows: ["Mercado Libre seller connection"]
+    branches: [main]
+    types: [completed]
+  schedule:
+    - cron: '54 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/monitor/**
+      - .github/workflows/watchdog.yml
+  pull_request:
+    paths:
+      - .github/monitor/**
+      - .github/workflows/watchdog.yml
+
+permissions: {}
+jobs:
+  test:
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Synthetic checks without credentials
+        run: node --test .github/monitor/*.test.mjs .github/oauth/test.mjs
+
+  monitor:
+    if: >-
+      github.repository == 'Jugueteria-Cuncuna/mercadolibre-oauth' &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.workflow_id == 465456823 &&
+        github.event.workflow_run.head_repository.id == 1482649681 &&
+        contains(fromJSON('["schedule","workflow_dispatch","push"]'), github.event.workflow_run.event)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      # Run the monitor at the trusted main SHA. Never execute a triggering run's code or artifacts.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/monitor
+      - name: Check workflow activity and real seller results
+        env:
+          GH_READ: ${{ github.token }}
+          COMPLETED_ID: ${{ github.event.workflow_run.id }}
+        run: node .github/monitor/check.mjs
