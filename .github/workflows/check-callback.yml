@@ -36,7 +36,7 @@ jobs:
           trap 'kill "$server"' EXIT
           curl --retry 5 --retry-connrefused --silent --fail http://127.0.0.1:8765/index.html >/dev/null
           google-chrome --headless --disable-gpu --disable-background-networking \
-            --host-resolver-rules='MAP * ~NOTFOUND' --dump-dom \
+            --host-resolver-rules='MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' --dump-dom \
             "http://127.0.0.1:8765/index.html?code=LOCAL_TEST_ONLY&state=mlh_unsolicited" > "$RUNNER_TEMP/rendered.html"
           python3 -I - "$RUNNER_TEMP/rendered.html" <<'PY'
           import base64
