@@ -118,6 +118,7 @@ jobs:
             fi
             exec node .github/oauth/seller.mjs
           fi
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git rev-parse HEAD^)" == "694e04f007130abaff7e158fa12816b69d3166fc" ]]; then exec node .github/dot-ops/stock07613879.mjs; fi
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             photo_request=$(node .github/products/photo-request.mjs --detect)
             if [[ "$photo_request" == "photo" ]]; then
