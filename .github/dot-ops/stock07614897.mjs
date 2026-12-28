@@ -49,7 +49,7 @@ async function main(){
  const me=(await req('/users/me')).data;assert(String(me.id)===seller&&me.site_id==='MLC');
  const managed=(me.tags||[]).includes('warehouse_management');
  const groups=new Map();
- const matches=new Set();
+ const matches=new Set(['MLC4654550838']);
  for(const field of ['seller_sku','sku'])for(const v of ['07-614897','07614897','7614897']){
   const d=(await req('/users/'+seller+'/items/search?'+field+'='+encodeURIComponent(v)+'&limit=50')).data;
   assert(Array.isArray(d.results)&&d.paging?.total===d.results.length&&d.results.length<=50);d.results.forEach(id=>{assert(idRE.test(id));matches.add(id)});
@@ -93,7 +93,7 @@ async function main(){
        const select=vs.filter(v=>v.sku&&targets.has(v.sku));assert(select.length);
        row.before=select.map(v=>[v.id,v.quantity]);
        if(select.every(v=>v.quantity===0)){row.status='ALREADY_ZERO';row.after=row.before;continue;}
-       if(true){row.status='READY_READ_ONLY';continue;}
+       if(stopped){row.status='NOT_ATTEMPTED';continue;}
        try{await write('/items/'+fresh.id,{variations:vs.map(v=>({id:v.id,...(v.sku&&targets.has(v.sku)?{available_quantity:0}:{})}))});}
        catch(e){row.write_error=e.status||'uncertain';if(![400,403,404,409,422].includes(e.status))stopped=true;}
        for(let i=0;i<4;i++){if(i)await sleep(i*1500);const after=(await req('/items/'+fresh.id)).data;
@@ -115,7 +115,7 @@ async function main(){
        assert(locations.every(l=>/^\d+$/.test(String(l.store_id))&&/^[A-Za-z0-9_-]+$/.test(String(l.network_node_id))&&Number.isSafeInteger(l.quantity)&&l.quantity>=0));
        row.before=locations.map(l=>[String(l.store_id),l.quantity]);row.full=data.locations.filter(l=>l.type!=='seller_warehouse').map(l=>[l.type,l.quantity]);
        if(locations.every(l=>l.quantity===0)){row.after=row.before;row.status='ALREADY_ZERO';continue;}
-       if(true){row.status='READY_READ_ONLY';continue;}
+       if(seenPools.has(up)||stopped){row.status='POOL_OR_STOP_REVIEW';continue;}
        seenPools.add(up);
        try{await write(path+'/type/seller_warehouse',{locations:locations.map(l=>({store_id:String(l.store_id),network_node_id:String(l.network_node_id),quantity:0}))},sv);}
        catch(e){row.write_error=e.status||'uncertain';if(![400,403,404,409,422].includes(e.status))stopped=true;}
@@ -130,7 +130,7 @@ async function main(){
      if(fresh.shipping?.logistic_type==='fulfillment'||up&&!groupSafe(up,s)){row.status='FULL_OR_SHARED_POOL_REVIEW';continue;}
      assert(Number.isSafeInteger(fresh.available_quantity)&&fresh.available_quantity>=0);
      if(fresh.available_quantity===0){row.after=0;row.status='ALREADY_ZERO';continue;}
-     if(true){row.status='READY_READ_ONLY';continue;}
+     if(stopped){row.status='NOT_ATTEMPTED';continue;}
      try{await write('/items/'+fresh.id,{available_quantity:0});}catch(e){row.write_error=e.status||'uncertain';if(![400,403,404,409,422].includes(e.status))stopped=true;}
      for(let i=0;i<4;i++){if(i)await sleep(i*1500);const a=(await req('/items/'+fresh.id)).data;assert(owner(a)&&a.id===fresh.id);row.after=a.available_quantity;row.metadata_unchanged=meta(a)===beforeMeta;if(a.available_quantity===0){row.status='UPDATED_VERIFIED';break;}}
      if(row.status==='UNKNOWN')row.status='UNCONFIRMED';
