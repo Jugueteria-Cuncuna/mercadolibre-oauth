@@ -111,38 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Improve exact PolarB rainbow listing title" ]]; then
-            node --input-type=module <<'DOT_UNIQUE'
-          import {cipher,relayClient} from './.github/oauth/seller.mjs';
-          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
-          import {gzipSync} from 'node:zlib';
-          try {
-          const {seller,envelope}=await relayClient()('read');
-          const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-          if(grant.pending||!grant.access_token||grant.expires<=Date.now()+15000)throw Error('Grant unavailable');
-          async function get(path){
-          const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(18000)});
-          return {code:r.status,body:await r.json().catch(()=>null)};
-          }
-          const me=await get('/users/me');
-          if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
-          const id='MLC2237933747',item=await get('/items/'+id+'?include_internal_attributes=true');
-          if(item.code!==200||String(item.body?.seller_id)!==String(seller)||item.body?.id!==id||!item.body?.attributes?.some(v=>v.id==='SELLER_SKU'&&v.value_name==='18-244220'))throw Error('Target verification failed');
-          
-          const before=item.body,up='MLCU5176801140',old='Juguete De Apilable Para Niños Polarb 44220',name='Arcoíris Apilable De Madera PolarB 44220 8 Piezas';
-          if(before.user_product_id!==up||before.family_name!==old||before.catalog_listing!==false||before.catalog_product_id||before.sold_quantity!==0||before.status!=='active'||!before.attributes.some(a=>a.id==='GTIN'&&a.value_name==='6971608442209'))throw Error('Changed listing identity or state');
-          const [siblings,product,cat]=await Promise.all([get('/users/'+seller+'/items/search?user_product_id='+up+'&limit=50'),get('/user-products/'+up),get('/categories/'+before.category_id)]);
-          console.log('PREFLIGHT_HTTP='+[siblings.code,product.code,cat.code].join(','));
-          if(siblings.code!==200||siblings.body?.paging?.total!==1||siblings.body?.results?.length!==1||siblings.body.results[0]!==id||product.code!==200||product.body?.id!==up||cat.code!==200||name.length>Number(cat.body?.settings?.max_title_length||0))throw Error('No isolated safe title scope');
-          const p=await fetch('https://api.mercadolibre.com/items/'+id,{method:'PUT',headers:{Authorization:'Bearer '+grant.access_token,'Content-Type':'application/json'},body:JSON.stringify({family_name:name}),redirect:'error',signal:AbortSignal.timeout(18000)});
-          console.log('TITLE_PUT_HTTP='+p.status);
-          if(!p.ok){const err=await p.json().catch(()=>({}));console.log('TITLE_ERROR_CODE='+String(err.error??'unknown').replace(/[^a-zA-Z0-9_.-]/g,''));throw Error('API rejected title');}
-          const protectedFields=x=>JSON.stringify([x.price,x.available_quantity,x.status,x.shipping,x.listing_type_id,x.catalog_listing,x.catalog_product_id,x.user_product_id,x.pictures.map(p=>p.id),x.attributes.map(a=>[a.id,a.value_id,a.value_name]).sort((a,b)=>a[0].localeCompare(b[0]))]);
-          for(let t=0;t<5;t++){const a=await get('/items/'+id+'?include_internal_attributes=true');if(a.code===200&&a.body.family_name===name&&a.body.title.toLowerCase().includes('arcoíris')){const intact=protectedFields(a.body)===protectedFields(before);console.log('TITLE_VERIFIED=true PROTECTED_UNCHANGED='+intact);console.log('NEW_TITLE='+a.body.title);if(!intact)throw Error('Unexpected changed fields');break;}if(t===4)throw Error('New title not confirmed');await new Promise(r=>setTimeout(r,2000));}
-          }catch(e){console.error('::error::Title update not fully verified; inspect status before retry.');process.exitCode=1;}
-          DOT_UNIQUE
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
