@@ -111,40 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Read-only targeted marketplace diagnostic 2812" ]]; then
-            node --input-type=module <<'DOT_READ_ONLY_2812'
-            import {cipher,relayClient} from './.github/oauth/seller.mjs';
-            import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
-            const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnpUnMhh+IN+2hZQ0EuOx\nM+zMFiFjRi/2zJb4pWszbfHM+4Psm5DwkTemjwEIlP/DcT3P2vIFztURgM74OFBL\nHul53ZTFJD3QLxpvTJlUp86ZGvHV9f/0/ug2R1ynrhh7xqhGpqcqNnV0l8MmtEft\nUjlbmQPzlHUMSXgBx+YsbrV4zq6u6Tg/3ITHL5IDdEC7PrDeFVfVV54qw80kjxN6\nb79lmSAQxfZ+p/SuRLXqb2mLfA8Ek8FtaZdooC+GL/2wYzAUu+UDZz99CrO6JKJC\nd2u9ZDmKp0pWol51NCogcl9xq+bXdu2YXU39W22I7bQj2DELp4SHiRkWsFa7+9im\nRQIDAQAB\n-----END PUBLIC KEY-----";
-            const results={};
-            const relay=relayClient(); const {seller,envelope}=await relay('read');const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-            if(grant.pending || !grant.access_token || grant.expires<=Date.now()+15000)throw Error('Current grant unavailable');
-            async function get(path){
-             const r=await fetch('https://api.mercadolibre.com'+path,{headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(18000)});
-             let body;try{body=await r.json()}catch{body=null}return {code:r.status,body};
-            }
-            const u=await get('/users/me'); if(u.code!==200 || String(u.body?.id)!==String(seller))throw Error('Wrong seller');
-            for(const id of ['MLC2358415217','MLC4611464736','MLC4608587460','MLC4653401322']){
-             const x=await get('/items/'+id);
-             if(x.code===200 && String(x.body?.seller_id)!==String(seller)) {results[id]={wrong_seller:true};continue;}
-             const i=x.body;
-             const [elig,mod]=await Promise.all([get('/items/'+id+'/catalog_listing_eligibility'),get('/moderations/last_moderation/'+id)]);
-             const p=i?.catalog_product_id ? await get('/products/'+encodeURIComponent(i.catalog_product_id)):null;
-             const gtin=(i?.attributes??[]).find(a=>a.id==='GTIN')?.value_name;const matches=gtin&&/^\d{8,14}$/.test(gtin)?await get('/products/search?site_id=MLC&product_identifier='+gtin+'&status=active'):null;
-             results[id]={item:x,elig,mod,product:p,matches};
-            }
-            results.skuSearch={};
-            for(const q of ['seller_sku','sku'])for(const sku of ['17-4054','174054']){
-             const s=await get('/users/'+seller+'/items/search?'+q+'='+encodeURIComponent(sku));results.skuSearch[q+':'+sku]=s;
-            }
-            const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
-            const enc=Buffer.concat([c.update(JSON.stringify(results)),c.final()]);
-            console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
-            console.log('READ_ONLY_DONE');
-            
-          DOT_READ_ONLY_2812
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
