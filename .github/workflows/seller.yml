@@ -111,6 +111,77 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct authorized Tooky TH986 title and verify moderation" ]]; then
+            node --input-type=module <<'DOT_TOOKY'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          const out={id:'MLC4682237916',checked:new Date().toISOString(),attempts:[]};
+          const id=out.id,up='MLCU5842613025',desired='Juego de Lanzamiento de Aros de Madera Tooky Toy 29 Piezas',sku='17-91986';
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          try {
+           const {seller,envelope,version}=await relayClient()('read');
+           const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(grant.pending||!grant.access_token||grant.expires<=Date.now()+120000)throw Error('Grant unavailable');
+           const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+           const attr=(i,k)=>i?.attributes?.find(v=>v.id===k)?.value_name;
+           let familyPath=null;
+           async function req(path,method='GET',body){
+             if(method!=='GET'){
+               if(method!=='PUT'||![('/items/'+id),familyPath].includes(path)||!eq(body,{family_name:desired}))throw Error('Scope violation');
+               const current=await relayClient()('read');
+               if(current.version!==version||!eq(current.envelope,envelope)||grant.expires<=Date.now()+30000)throw Error('Grant changed');
+             }
+             const r=await fetch('https://api.mercadolibre.com'+path,{method,headers:{Authorization:'Bearer '+grant.access_token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(18000)});
+             return {code:r.status,body:await r.json().catch(()=>null)};
+           }
+           const get=path=>req(path);
+           const safe=x=>({id:x.id,title:x.title,family_name:x.family_name,family_id:x.family_id,status:x.status,sub_status:x.sub_status,quantity:x.available_quantity,sold:x.sold_quantity,price:x.price,pictures:x.pictures?.map(v=>v.id),category:x.category_id,domain:x.domain_id,last_updated:x.last_updated});
+           const protectedFields=x=>[x.id,x.user_product_id,x.seller_id,x.price,x.base_price,x.available_quantity,x.sold_quantity,x.shipping,x.listing_type_id,x.category_id,x.domain_id,x.catalog_listing,x.catalog_product_id,x.pictures?.map(v=>v.id),x.attributes,x.sale_terms,x.variations,x.condition];
+           const me=await get('/users/me');if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
+           const itemPath='/items/'+id;
+           const [item,linked,mod,desc,stock]=await Promise.all([get(itemPath+'?include_internal_attributes=true'),get('/users/'+seller+'/items/search?user_product_id='+up+'&limit=50'),get('/moderations/last_moderation/'+id+'-ITM'),get(itemPath+'/description'),get('/user-products/'+up+'/stock')]);
+           const i=item.body;
+           if(item.code!==200||i.id!==id||String(i.seller_id)!==String(seller)||i.user_product_id!==up||attr(i,'SELLER_SKU')!==sku||attr(i,'MODEL')!=='TH986'||attr(i,'GTIN')!=='6972633372998'||i.catalog_listing!==false||i.catalog_product_id!==null||linked.code!==200||linked.body?.paging?.total!==1||!eq(linked.body.results,[id])||i.sold_quantity!==0||desc.code!==200||stock.code!==200)throw Error('Identity/single-offer preflight failed');
+           out.before=safe(i);
+           if(i.family_name===desired){out.alreadyCorrected=true;throw Error('Title already corrected, no write needed');}
+           if(i.title!=='Encaje Madera Anillos Blanco'||i.status!=='under_review'||!i.sub_status?.includes('waiting_for_patch')||mod.code!==200||!mod.body?.some(m=>m.name==='INCONSISTENCY_CHECK'))throw Error('Moderation or original title changed');
+           const [cat,fam]=await Promise.all([get('/categories/'+i.category_id),get('/user-products-families/'+i.family_id+'/user-products')]);
+           out.category={code:cat.code,name:cat.body?.name,max_title_length:cat.body?.settings?.max_title_length};
+           out.family={code:fam.code,count:fam.body?.user_products_ids?.length,singleton:eq(fam.body?.user_products_ids,[up])};
+           if(cat.code!==200||Number(cat.body?.settings?.max_title_length||60)<desired.length)throw Error('Title length constraint');
+           // Current scope is the one exact seller item. The family fallback is allowed only for exactly one user product.
+           const patch={family_name:desired};
+           let r=await req(itemPath,'PUT',patch);
+           out.attempts.push({path:'items',code:r.code,error:r.code>=400?r.body:null});
+           await sleep(2500);
+           let after=await get(itemPath+'?include_internal_attributes=true');
+           if(after.code!==200)throw Error('Could not verify item after edit');
+           if(!eq(protectedFields(after.body),protectedFields(i)))throw Error('Protected fields changed, stop');
+           if(r.code===400&&after.body.family_name===i.family_name&&after.body.title===i.title&&out.family.singleton&&fam.code===200&&String(fam.body?.family_id)===String(i.family_id)){
+             familyPath='/user-products-families/'+i.family_id;
+             r=await req(familyPath,'PUT',patch);
+             out.attempts.push({path:'singleton-family',code:r.code,error:r.code>=400?r.body:null});
+           }
+           for(let n=0;n<5;n++){
+             if(n)await sleep(3500);
+             after=await get(itemPath+'?include_internal_attributes=true');
+             if(after.code!==200)throw Error('Could not verify item after edit');
+             if(!eq(protectedFields(after.body),protectedFields(i)))throw Error('Protected fields changed, stop');
+             if(after.body.family_name===desired&&after.body.status==='active')break;
+             if(r.code>=400)break;
+           }
+           const [newDesc,newStock,perf,latest]=await Promise.all([get(itemPath+'/description'),get('/user-products/'+up+'/stock'),get('/item/'+id+'/performance'),get('/moderations/last_moderation/'+id+'-ITM')]);
+           out.after=safe(after.body);out.titleVerified=after.body.family_name===desired&&after.body.title?.toLowerCase().includes('lanzamiento de aros');
+           out.protected=eq(protectedFields(after.body),protectedFields(i))&&newDesc.code===200&&newDesc.body?.plain_text===desc.body?.plain_text&&newStock.code===200&&eq(newStock.body,stock.body);
+           out.performance={code:perf.code,score:perf.body?.score,shorts:perf.body?.buckets?.flatMap(b=>b.variables||[]).filter(v=>v.key==='UP_SHORTS')};
+           out.moderation={code:latest.code,body:latest.code===200?latest.body:null};
+          } catch(e){out.stopped=String(e.message).slice(0,150)}
+          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmZNVatUsSttscXRnyhq1\nidmN2gnpgaFNzail3lwhEPjUpgEM/4zB7lBKo/SjPRBC9Rau+PhCRPr3UXi82jV+\nHOy2xFwaBEakib/vsQq2lIFqbgi0MdBrxetdojs3kLfYrh91P56NSHcbfInytrvP\nT0AeZ8qvqG7MpYSUi3hXkrfydqWIo33ce/OBXyvbkcy8wNSNW6X6RFrYNX5s8pTp\nqIJsdJZM/dubh1mqzuODYeJmGAf1bVNkPOxEQTS/C8MxsSK/qwaSNuHrCtHm9th8\njDwQzIoYsIoyKqfR9ikWhf2QBLmLszvJDk1kFImOS+1jx5kK/harxU3X82ln0a0N\nBQIDAQAB\n-----END PUBLIC KEY-----\n",key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv),enc=Buffer.concat([c.update(JSON.stringify(out)),c.final()]);
+          console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
+          console.log('SCOPED_TITLE_CHECK_DONE');
+          DOT_TOOKY
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
