@@ -111,7 +111,7 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Verify three selected listings December 28" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct Galt Water Magic Farm page dimensions" ]]; then
             node --input-type=module <<'DOT_UNIQUE'
           import {cipher,relayClient} from './.github/oauth/seller.mjs';
           import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
@@ -126,20 +126,21 @@ jobs:
           }
           const me=await get('/users/me');
           if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
-          const targets=[['MLC2250548347','18-244024'],['MLC2250548349','18-244024'],['MLC2396203035','08-21003163']];
-          async function inspect([id,sku]){
-          const item=await get('/items/'+id+'?include_internal_attributes=true');
-          if(item.code!==200||String(item.body?.seller_id)!==String(seller)||item.body?.id!==id||!item.body?.attributes?.some(v=>v.id==='SELLER_SKU'&&v.value_name===sku))return {id,verified:false,code:item.code};
-          const [performance,description,category]=await Promise.all([get('/item/'+id+'/performance'),get('/items/'+id+'/description'),get('/categories/'+item.body.category_id+'/attributes')]);
-          const product=item.body.catalog_product_id?await get('/products/'+encodeURIComponent(item.body.catalog_product_id)):null;
-          return {id,verified:true,item,performance,description,category,product}
-          }
-          const result=await Promise.all(targets.map(inspect));
-          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnc+L99/0DqcXpVD8RQ30\nFSlMRjXLoIEBdd32xwI38vX9QUIdB4Ev+pJtr7EoPMz/E0oVeO9lZxwhOJLFpotf\nmdWZOcSk8fH37087MwHZC0E8osf58Vra9DMRyJSWJUwYFAzl7Fkz+oOEoJ/XntyR\n1YpcF3uzLjW3RCnmBDTmTQSP5ayc3ZS0b5oni/9j9wIuigvLRlIjsW7JmS3WXZAU\nUZOWK6pesHvFGUhdw3QIqtnsp8YE3nXTXPlaIxNblbQ8ofjUd/DPBj2efeKsI27L\npTK9bW5T3ZqU8SIlwOxYhcGW++ralGGYTOHWuTB+8ZVnMC4P4hdNLy0+nXJA47NX\nIwIDAQAB\n-----END PUBLIC KEY-----",key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
-          const enc=Buffer.concat([c.update(gzipSync(JSON.stringify(result))),c.final()]);
-          console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
-          console.log('READ_ONLY_DONE');
-          }catch(e){console.error('::error::Targeted read-only verification failed. No changes made.');process.exitCode=1;}
+          
+          const id='MLC2396203035',sku='08-21003163';
+          const [item,desc]=await Promise.all([get('/items/'+id+'?include_internal_attributes=true'),get('/items/'+id+'/description')]);
+          const b=item.body,att=(x,k)=>x.attributes?.find(a=>a.id===k)?.value_name;
+          const oldDesc="Cuaderno Mágico Granja Galt Water Magic Farm, modelo 1003163.\n\nCuaderno de actividades con seis láminas reutilizables de temática de granja. Llena el lápiz incluido con agua y deslízalo por los dibujos para descubrir sus colores y detalles escondidos. Cuando las páginas se secan, las imágenes desaparecen y se pueden volver a colorear. Ideal para entretenerse en casa o de viaje sin necesidad de pinturas.\n\nIncluye un cuaderno con 6 láminas reutilizables y un lápiz para agua. Materiales: cartón, papel y plástico. Medidas aproximadas del producto: 27 x 14 x 2 cm. Edad recomendada: desde 3 años. Advertencia: no apto para menores de 36 meses por contener piezas pequeñas.",newDesc="Cuaderno Mágico Granja Galt Water Magic Farm, modelo 1003163.\n\nCuaderno de actividades con seis láminas reutilizables de temática de granja. Llena el lápiz incluido con agua y deslízalo por los dibujos para descubrir sus colores y detalles escondidos. Cuando las páginas se secan, las imágenes desaparecen y se pueden volver a colorear. Ideal para entretenerse en casa o de viaje sin necesidad de pinturas.\n\nIncluye un cuaderno con 6 láminas reutilizables y un lápiz para agua. Materiales: cartón, papel y plástico. Tamaño aproximado de las láminas: 21 x 15 cm. Medidas aproximadas del producto en su empaque: 27 x 15 x 2 cm. Edad recomendada: desde 3 años. Advertencia: no apto para menores de 36 meses por contener piezas pequeñas.";
+          if(item.code!==200||String(b.seller_id)!==String(seller)||b.id!==id||att(b,'SELLER_SKU')!==sku||att(b,'GTIN')!=='5011979527479'||b.catalog_listing||b.catalog_product_id||b.status!=='active'||b.user_product_id!=='MLCU5755870153'||att(b,'LENGTH')!=='27 cm'||att(b,'WIDTH')!=='14 cm'||desc.code!==200||desc.body.plain_text!==oldDesc)throw Error('Preflight mismatch');
+          const s=await get('/users/'+seller+'/items/search?user_product_id='+b.user_product_id+'&limit=50');
+          if(s.code!==200||s.body?.paging?.total!==1||s.body?.results?.[0]!==id)throw Error('UP scope unverified');
+          const protect=x=>JSON.stringify([x.title,x.price,x.available_quantity,x.status,x.shipping,x.listing_type_id,x.catalog_product_id,x.catalog_listing,x.pictures?.map(p=>p.id),x.attributes?.filter(a=>!['LENGTH','WIDTH'].includes(a.id)).map(a=>[a.id,a.value_id,a.value_name]).sort((a,b)=>a[0].localeCompare(b[0]))]);
+          async function put(path,body){return await fetch('https://api.mercadolibre.com'+path,{method:'PUT',headers:{Authorization:'Bearer '+grant.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(18000)})}
+          const p=await put('/items/'+id,{attributes:[{id:'LENGTH',value_name:'21 cm'},{id:'WIDTH',value_name:'15 cm'}]});console.log('DIMENSIONS_PUT_HTTP='+p.status);if(!p.ok)throw Error('Dimensions rejected');
+          const v=await get('/items/'+id+'?include_internal_attributes=true');const ok=v.code===200&&att(v.body,'LENGTH')==='21 cm'&&att(v.body,'WIDTH')==='15 cm';const intact=v.code===200&&protect(v.body)===protect(b);console.log('DIMENSIONS_VERIFIED='+ok+' PROTECTED_UNCHANGED='+intact);if(!ok||!intact)throw Error('Read back failed');
+          const p2=await put('/items/'+id+'/description?api_version=2',{plain_text:newDesc});console.log('DESCRIPTION_PUT_HTTP='+p2.status);if(!p2.ok)throw Error('Description rejected');
+          const q=await get('/items/'+id+'/description');const final=await get('/items/'+id+'?include_internal_attributes=true');console.log('DESCRIPTION_VERIFIED='+(q.code===200&&q.body.plain_text===newDesc)+' FINAL_PROTECTED_UNCHANGED='+(final.code===200&&protect(final.body)===protect(b)&&att(final.body,'LENGTH')==='21 cm'&&att(final.body,'WIDTH')==='15 cm'));if(q.code!==200||q.body.plain_text!==newDesc||final.code!==200||protect(final.body)!==protect(b))throw Error('Readback failed');
+          }catch(e){console.error('::error::Targeted Galt dimensions correction not fully verified.');process.exitCode=1;}
           DOT_UNIQUE
             exit $?
           fi
