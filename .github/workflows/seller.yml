@@ -111,8 +111,8 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct verified Viga 44532 and Galt age 2026-12-28" ]]; then
-            node --input-type=module <<'DOT_P2_FIX'
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Apply verified Viga 44532 and Galt warning correction" ]]; then
+            node --input-type=module <<'DOT_P2_FIX2'
           import {cipher,relayClient} from './.github/oauth/seller.mjs';
           import {createHash} from 'node:crypto';
           import {mkdtempSync,readFileSync,rmSync} from 'node:fs';
@@ -149,15 +149,13 @@ jobs:
            const id='MLC2400588099',base=await preflight(id,'08-20400310','5063439000220','MLCU5771167869',{'MIN_RECOMMENDED_AGE':'8 años','RECOMMENDED_AGE_GROUP':'5-7 años'},["618077-MLC124491253419_122026", "940040-MLC122612425218_122026", "868889-MLC124491750493_122026", "878106-MLC122612425232_122026", "765229-MLC124491340873_122026", "796946-MLC124491691591_122026", "712662-MLC124491721513_122026"]);
            const d=await get('/items/'+id+'/description');if(d.code!==200||!d.body.plain_text.includes('El lápiz contiene una pila de botón;'))throw Error('Description mismatch');
            const category=await get('/categories/'+base.category_id+'/attributes');
-           const age=category.body?.find(a=>a.id==='RECOMMENDED_AGE_GROUP')?.values?.find(v=>v.name==='8-13 años');
-           if(category.code!==200||!age)throw Error('Age option unavailable');
-           let r=await req('/items/'+id,'PUT',{attributes:[{id:'RECOMMENDED_AGE_GROUP',value_id:age.id}]}); console.log('FIRE_AGE_HTTP='+r.code); await sleep(2500);
-           let cur=(await get('/items/'+id+'?include_internal_attributes=true')).body;
-           if(!eq(protect(base,['RECOMMENDED_AGE_GROUP']),protect(cur,['RECOMMENDED_AGE_GROUP'])))throw Error('Protected data changed');
-           console.log('FIRE_AGE_VERIFIED='+(attr(cur,'RECOMMENDED_AGE_GROUP')==='8-13 años'));
+           const age=category.body?.find(a=>a.id==='RECOMMENDED_AGE_GROUP');
+           console.log('FIRE_AGE_READ_ONLY='+Boolean(age?.tags?.read_only));
+           // Category exposes this as hidden/read_only: do not write it.
+           let r;
            const desc=d.body.plain_text.replace('El lápiz contiene una pila de botón; mantener pilas nuevas y usadas fuera del alcance de los niños y desecharlas de forma segura.','El producto contiene 3 pilas de botón LR41 de 1,5 V no reemplazables. Mantener las pilas fuera del alcance de los niños y desechar el producto de forma segura según las indicaciones del fabricante.');
            r=await req('/items/'+id+'/description?api_version=2','PUT',{plain_text:desc}); console.log('FIRE_DESC_HTTP='+r.code);
-           const d2=await get('/items/'+id+'/description'),end=await get('/items/'+id+'?include_internal_attributes=true');const ok=d2.code===200&&d2.body.plain_text===desc&&attr(end.body,'RECOMMENDED_AGE_GROUP')==='8-13 años'&&protect(base,['RECOMMENDED_AGE_GROUP'])===protect(end.body,['RECOMMENDED_AGE_GROUP']);
+           const d2=await get('/items/'+id+'/description'),end=await get('/items/'+id+'?include_internal_attributes=true');const ok=d2.code===200&&d2.body.plain_text===desc&&protect(base,[])===protect(end.body,[]);
            console.log('FIRE_FINAL_VERIFIED='+ok);if(!ok)hadError=true;
           }
           async function viga(){
@@ -167,12 +165,14 @@ jobs:
            const srcs=[['front','https://vigatoys.com/uploads/product/44532.jpg','0f32b5acbca727fd9d522044d476056b12e6672b088e787513d024fd3f3888b7'],['detail','https://vigatoys.com/uploads/product/44532-1.jpg','8134d29756a5641b2283dc73713a4d27226a8868707f52f88301179d012116b6'],['label','https://prod.toyandsurprise.com/media/catalog/product/cache/74c1057f7991b4edb2bc7bdaa94de933/v/i/viga-toys-44532-vegetables-flat-puzzle-3.jpg','65ff855b5217617f7a7e08bbbd89136fcaa4cd8d483939f158a1245be560d282']];
            const dir=mkdtempSync(join(tmpdir(),'viga-44532-'));const uploaded=[];
            try{
-            const outputs=[];
+            const outputs=[];let im;
+            try{execFileSync('convert',['-version'],{stdio:'ignore'});im='convert'}catch{try{execFileSync('magick',['-version'],{stdio:'ignore'});im='magick'}catch{execFileSync('sudo',['apt-get','update','-qq'],{stdio:'ignore',timeout:70000});execFileSync('sudo',['apt-get','install','-y','-qq','imagemagick'],{stdio:'ignore',timeout:70000});im='convert'}}
+          
             for(const [label,url,hash] of srcs){
              const raw=join(dir,label+'-raw.jpg'),output=join(dir,label+'.jpg');
              execFileSync('curl',['--fail','--silent','--show-error','--location','--max-redirs','3','--proto','=https','--proto-redir','=https','--max-time','25','-A','Mozilla/5.0','-o',raw,url]);
              if(createHash('sha256').update(readFileSync(raw)).digest('hex')!==hash)throw Error('Photo different from verified original');
-             execFileSync('convert',[raw,'-auto-orient','-background','white','-alpha','remove','-alpha','off','-fuzz','2%','-trim','+repage','-resize','1100x1100','-gravity','center','-extent','1200x1200','-strip','-quality','93',output]);
+             execFileSync(im,[raw,'-auto-orient','-background','white','-alpha','remove','-alpha','off','-fuzz','2%','-trim','+repage','-resize','1100x1100','-gravity','center','-extent','1200x1200','-strip','-quality','93',output]);
              const b=readFileSync(output);if(b.length>2000000)throw Error('Photo size');
              outputs.push([label,b]);
             }
@@ -198,9 +198,9 @@ jobs:
             console.log('VIGA_FINAL_VERIFIED='+ok+' PROTECTED_UNCHANGED='+intact+' VIGA_SCORE='+String(perf.body?.score??'NA'));if(!ok)hadError=true;
            }finally{rmSync(dir,{recursive:true,force:true})}
           }
-          for(const [name,fn] of [['VIGA',viga],['FIRE',fire]]){try{await fn()}catch(e){console.log(name+'_STOPPED='+e.message.replace(/[^A-Za-z0-9 _-]/g,'').slice(0,100));hadError=true}}
+          for(const [name,fn] of [['FIRE',fire],['VIGA',viga]]){try{await fn()}catch(e){console.log(name+'_STOPPED='+e.message.replace(/[^A-Za-z0-9 _-]/g,'').slice(0,100));hadError=true}}
           if(hadError)process.exitCode=1;
-          DOT_P2_FIX
+          DOT_P2_FIX2
             exit $?
           fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
