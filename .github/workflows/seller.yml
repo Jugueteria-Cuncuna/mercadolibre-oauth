@@ -111,7 +111,7 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Verify listing MLC2237933747 December 28" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Improve exact PolarB rainbow listing title" ]]; then
             node --input-type=module <<'DOT_UNIQUE'
           import {cipher,relayClient} from './.github/oauth/seller.mjs';
           import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
@@ -128,13 +128,18 @@ jobs:
           if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
           const id='MLC2237933747',item=await get('/items/'+id+'?include_internal_attributes=true');
           if(item.code!==200||String(item.body?.seller_id)!==String(seller)||item.body?.id!==id||!item.body?.attributes?.some(v=>v.id==='SELLER_SKU'&&v.value_name==='18-244220'))throw Error('Target verification failed');
-          const [performance,description,category]=await Promise.all([get('/item/'+id+'/performance'),get('/items/'+id+'/description'),get('/categories/'+item.body.category_id+'/attributes')]);
-          const result={item,performance,description,category};
-          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAhj8f2md2yqr/cDC90eJS\nlCLy65cNblUNJbK4XlwbwyrW+edKPr17ilzfRUudV5JcPeBszFaIeD4qVRMLRacF\nOIwNTtMjJ1IYXtj6SMUIMFceCIXHjngXr5tWN8Kc/c6BANsVpJzQ/mrVnD+6Joh6\nzt9+AK/JsmNDC5ViII7b1WnTj3P1qipDQcmr/UeRIrLmPYQkYv2KkIW/SiltplE8\naW+/Sn+qDSF/Eb6zHXpQfjjj9UVG24Gj3vrPPF0+tlKJoB8xhnHZTq/dpV6sYyFb\njjUJZzuvp/iOU412zIQ1pHiA+GIlotEHBV8m6PoycQFHxfUl1TKdPwZblDRtfrPI\npQIDAQAB\n-----END PUBLIC KEY-----",key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
-          const enc=Buffer.concat([c.update(gzipSync(JSON.stringify(result))),c.final()]);
-          console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
-          console.log('READ_ONLY_DONE');
-          }catch(e){console.error('::error::Targeted read-only verification failed. No changes made.');process.exitCode=1;}
+          
+          const before=item.body,up='MLCU5176801140',old='Juguete De Apilable Para Niños Polarb 44220',name='Arcoíris Apilable De Madera PolarB 44220 8 Piezas';
+          if(before.user_product_id!==up||before.family_name!==old||before.catalog_listing!==false||before.catalog_product_id||before.sold_quantity!==0||before.status!=='active'||!before.attributes.some(a=>a.id==='GTIN'&&a.value_name==='6971608442209'))throw Error('Changed listing identity or state');
+          const [siblings,product,cat]=await Promise.all([get('/users/'+seller+'/items/search?user_product_id='+up+'&limit=50'),get('/user-products/'+up),get('/categories/'+before.category_id)]);
+          console.log('PREFLIGHT_HTTP='+[siblings.code,product.code,cat.code].join(','));
+          if(siblings.code!==200||siblings.body?.paging?.total!==1||siblings.body?.results?.length!==1||siblings.body.results[0]!==id||product.code!==200||product.body?.id!==up||cat.code!==200||name.length>Number(cat.body?.settings?.max_title_length||0))throw Error('No isolated safe title scope');
+          const p=await fetch('https://api.mercadolibre.com/items/'+id,{method:'PUT',headers:{Authorization:'Bearer '+grant.access_token,'Content-Type':'application/json'},body:JSON.stringify({family_name:name}),redirect:'error',signal:AbortSignal.timeout(18000)});
+          console.log('TITLE_PUT_HTTP='+p.status);
+          if(!p.ok){const err=await p.json().catch(()=>({}));console.log('TITLE_ERROR_CODE='+String(err.error??'unknown').replace(/[^a-zA-Z0-9_.-]/g,''));throw Error('API rejected title');}
+          const protectedFields=x=>JSON.stringify([x.price,x.available_quantity,x.status,x.shipping,x.listing_type_id,x.catalog_listing,x.catalog_product_id,x.user_product_id,x.pictures.map(p=>p.id),x.attributes.map(a=>[a.id,a.value_id,a.value_name]).sort((a,b)=>a[0].localeCompare(b[0]))]);
+          for(let t=0;t<5;t++){const a=await get('/items/'+id+'?include_internal_attributes=true');if(a.code===200&&a.body.family_name===name&&a.body.title.toLowerCase().includes('arcoíris')){const intact=protectedFields(a.body)===protectedFields(before);console.log('TITLE_VERIFIED=true PROTECTED_UNCHANGED='+intact);console.log('NEW_TITLE='+a.body.title);if(!intact)throw Error('Unexpected changed fields');break;}if(t===4)throw Error('New title not confirmed');await new Promise(r=>setTimeout(r,2000));}
+          }catch(e){console.error('::error::Title update not fully verified; inspect status before retry.');process.exitCode=1;}
           DOT_UNIQUE
             exit $?
           fi
