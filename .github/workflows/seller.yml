@@ -142,7 +142,7 @@ jobs:
             console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
             console.log('READ_ONLY_DONE');
             
-            DOT_READ_ONLY_2812
+          DOT_READ_ONLY_2812
             exit $?
           fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
