@@ -111,38 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Verify exact listings MLC2250548347 and MLC2250548349" ]]; then
-            node --input-type=module <<'DOT_UNIQUE'
-          import {cipher,relayClient} from './.github/oauth/seller.mjs';
-          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
-          import {gzipSync} from 'node:zlib';
-          try {
-          const {seller,envelope}=await relayClient()('read');
-          const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-          if(grant.pending||!grant.access_token||grant.expires<=Date.now()+15000)throw Error('Grant unavailable');
-          async function get(path){
-          const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(18000)});
-          return {code:r.status,body:await r.json().catch(()=>null)};
-          }
-          const me=await get('/users/me');
-          if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
-          const id='MLC2250548347',item=await get('/items/'+id+'?include_internal_attributes=true');
-          if(item.code!==200||String(item.body?.seller_id)!==String(seller)||item.body?.id!==id||!item.body?.attributes?.some(v=>v.id==='MODEL'&&v.value_name==='44024'))throw Error('Target verification failed');
-          const [performance,description,category]=await Promise.all([get('/item/'+id+'/performance'),get('/items/'+id+'/description'),get('/categories/'+item.body.category_id+'/attributes')]);
-          const product=item.body.catalog_product_id ? await get('/products/'+encodeURIComponent(item.body.catalog_product_id)):null;
-          const linked=await get('/items/MLC2250548349?include_internal_attributes=true');
-          const linkedValid=linked.code===200&&String(linked.body?.seller_id)===String(seller)&&linked.body?.attributes?.some(x=>x.id==='SELLER_SKU'&&x.value_name===item.body.attributes.find(a=>a.id==='SELLER_SKU')?.value_name);
-          const lp=linkedValid?await get('/item/MLC2250548349/performance'):null; const ld=linkedValid?await get('/items/MLC2250548349/description'):null;
-          const linkedProduct=linkedValid&&linked.body.catalog_product_id?await get('/products/'+encodeURIComponent(linked.body.catalog_product_id)):null;
-          const result={item,performance,description,category,product,linked:linkedValid?linked:null,lp,ld,linkedProduct};
-          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6s90us684mBnnK4p3CVM\nrVKCdF7VlP2xia/B5CQ/9uWRm4AVbDI5VIfX4fQ13pj10JaGwZD7pth8bDXuf1hS\nOSwsef/z5orTswRtrDlp3Dgcbu4CX2zGEGkCe+HVgmiPmtwDICeLYNGkhf2HMuS3\nXx1uIIJ8hk1vcVrFjUVr6JEax82b6ar6IAVHYKqy+0IaQhKHtMSiKRth1zkgSWXI\nLzlgeOGiF8VHEMxttfFIYjLtFxFca+RnDQBdTq99jiQjrWjtLIbsGs4XVoJOU3AU\n3CWDamLQPbg76SqZUJMU13CqAAR4nK0bBZJ7fh5jRKig3ChqBMR7Muu6aJj7+NAy\nfQIDAQAB\n-----END PUBLIC KEY-----",key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
-          const enc=Buffer.concat([c.update(gzipSync(JSON.stringify(result))),c.final()]);
-          console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
-          console.log('READ_ONLY_DONE');
-          }catch(e){console.error('::error::Targeted read-only verification failed. No changes made.');process.exitCode=1;}
-          DOT_UNIQUE
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
