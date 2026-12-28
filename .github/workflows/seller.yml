@@ -111,6 +111,38 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Read verified Mercado Libre listing quality page 3 2026-12-28" ]]; then
+            node --input-type=module <<'DOT_PAGE3'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';
+          try {
+          const {seller,envelope}=await relayClient()('read');
+          const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+          if(grant.pending||!grant.access_token||grant.expires<=Date.now()+15000)throw Error('Grant unavailable');
+          async function get(path){
+          const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(18000)});
+          return {code:r.status,body:await r.json().catch(()=>null)};
+          }
+          const me=await get('/users/me');
+          if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
+          const targets=[["MLC2418517957", "08-21004126"], ["MLC2420505851", "09-783089"], ["MLC4679776520", "12-635703"], ["MLC4679776530", "12-600498"], ["MLC4679789180", "12-610200"], ["MLC4679851536", "12-634424"], ["MLC4682236418", "08-21005236"], ["MLC4682237012", "12-90071"], ["MLC4682237916", "17-91986"], ["MLC4682249206", "18-255244"]];
+          async function inspect([id,sku]){
+          const item=await get('/items/'+id+'?include_internal_attributes=true');
+          if(item.code!==200||String(item.body?.seller_id)!==String(seller)||item.body?.id!==id||!item.body?.attributes?.some(v=>v.id==='SELLER_SKU'&&v.value_name===sku))return {id,verified:false,code:item.code};
+          const [performance,description,category]=await Promise.all([get('/item/'+id+'/performance'),get('/items/'+id+'/description'),get('/categories/'+item.body.category_id+'/attributes')]);
+          const product=item.body.catalog_product_id?await get('/products/'+encodeURIComponent(item.body.catalog_product_id)):null;
+          return {id,verified:true,item,performance,description,category,product}
+          }
+          const result=[];for(let i=0;i<targets.length;i+=3)result.push(...await Promise.all(targets.slice(i,i+3).map(inspect)));
+          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAjoDHPySvh1pWiAWbcLkq\ndzt3KVKfEJcFgBe/ZCxxClZA8HksXeumV3SB6JoT7aHVWtizX+AjQ9pRReyx/kHr\n2hZqxLxljLEyFWdxnNWjAzd2EGTzJ8DTJ/Sz7E1CKRpYXDpynXeoXMaKIPFcB2f4\nEw4mjqfYe7ES4qw+We9RTjhzs65aYYlYHDT305ACMUdF1i3vu5MuWi4/gKWenqLS\nuD7IvAXZ22m9tkS22MfQMU1IKLT0s7yzR1RhhWqrkBCIfoRyhLFUr3M4muteUWwu\nXf1U4/AupyQOh29UWMZc3BtVRNlwIAlEgPfEgDp9bjUfAqOLrUMYfGN10sweEemY\n7QIDAQAB\n-----END PUBLIC KEY-----\n",key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+          const enc=Buffer.concat([c.update(gzipSync(JSON.stringify(result))),c.final()]);
+          console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
+          console.log('READ_ONLY_DONE');
+          }catch(e){console.error('::error::Targeted read-only verification failed. No changes made.');process.exitCode=1;}
+          DOT_PAGE3
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
