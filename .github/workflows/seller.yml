@@ -111,39 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct Galt Water Magic Farm page dimensions" ]]; then
-            node --input-type=module <<'DOT_UNIQUE'
-          import {cipher,relayClient} from './.github/oauth/seller.mjs';
-          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
-          import {gzipSync} from 'node:zlib';
-          try {
-          const {seller,envelope}=await relayClient()('read');
-          const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-          if(grant.pending||!grant.access_token||grant.expires<=Date.now()+15000)throw Error('Grant unavailable');
-          async function get(path){
-          const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(18000)});
-          return {code:r.status,body:await r.json().catch(()=>null)};
-          }
-          const me=await get('/users/me');
-          if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
-          
-          const id='MLC2396203035',sku='08-21003163';
-          const [item,desc]=await Promise.all([get('/items/'+id+'?include_internal_attributes=true'),get('/items/'+id+'/description')]);
-          const b=item.body,att=(x,k)=>x.attributes?.find(a=>a.id===k)?.value_name;
-          const oldDesc="Cuaderno Mágico Granja Galt Water Magic Farm, modelo 1003163.\n\nCuaderno de actividades con seis láminas reutilizables de temática de granja. Llena el lápiz incluido con agua y deslízalo por los dibujos para descubrir sus colores y detalles escondidos. Cuando las páginas se secan, las imágenes desaparecen y se pueden volver a colorear. Ideal para entretenerse en casa o de viaje sin necesidad de pinturas.\n\nIncluye un cuaderno con 6 láminas reutilizables y un lápiz para agua. Materiales: cartón, papel y plástico. Medidas aproximadas del producto: 27 x 14 x 2 cm. Edad recomendada: desde 3 años. Advertencia: no apto para menores de 36 meses por contener piezas pequeñas.",newDesc="Cuaderno Mágico Granja Galt Water Magic Farm, modelo 1003163.\n\nCuaderno de actividades con seis láminas reutilizables de temática de granja. Llena el lápiz incluido con agua y deslízalo por los dibujos para descubrir sus colores y detalles escondidos. Cuando las páginas se secan, las imágenes desaparecen y se pueden volver a colorear. Ideal para entretenerse en casa o de viaje sin necesidad de pinturas.\n\nIncluye un cuaderno con 6 láminas reutilizables y un lápiz para agua. Materiales: cartón, papel y plástico. Tamaño aproximado de las láminas: 21 x 15 cm. Medidas aproximadas del producto en su empaque: 27 x 15 x 2 cm. Edad recomendada: desde 3 años. Advertencia: no apto para menores de 36 meses por contener piezas pequeñas.";
-          if(item.code!==200||String(b.seller_id)!==String(seller)||b.id!==id||att(b,'SELLER_SKU')!==sku||att(b,'GTIN')!=='5011979527479'||b.catalog_listing||b.catalog_product_id||b.status!=='active'||b.user_product_id!=='MLCU5755870153'||att(b,'LENGTH')!=='27 cm'||att(b,'WIDTH')!=='14 cm'||desc.code!==200||desc.body.plain_text!==oldDesc)throw Error('Preflight mismatch');
-          const s=await get('/users/'+seller+'/items/search?user_product_id='+b.user_product_id+'&limit=50');
-          if(s.code!==200||s.body?.paging?.total!==1||s.body?.results?.[0]!==id)throw Error('UP scope unverified');
-          const protect=x=>JSON.stringify([x.title,x.price,x.available_quantity,x.status,x.shipping,x.listing_type_id,x.catalog_product_id,x.catalog_listing,x.pictures?.map(p=>p.id),x.attributes?.filter(a=>!['LENGTH','WIDTH'].includes(a.id)).map(a=>[a.id,a.value_id,a.value_name]).sort((a,b)=>a[0].localeCompare(b[0]))]);
-          async function put(path,body){return await fetch('https://api.mercadolibre.com'+path,{method:'PUT',headers:{Authorization:'Bearer '+grant.access_token,'Content-Type':'application/json'},body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(18000)})}
-          const p=await put('/items/'+id,{attributes:[{id:'LENGTH',value_name:'21 cm'},{id:'WIDTH',value_name:'15 cm'}]});console.log('DIMENSIONS_PUT_HTTP='+p.status);if(!p.ok)throw Error('Dimensions rejected');
-          const v=await get('/items/'+id+'?include_internal_attributes=true');const ok=v.code===200&&att(v.body,'LENGTH')==='21 cm'&&att(v.body,'WIDTH')==='15 cm';const intact=v.code===200&&protect(v.body)===protect(b);console.log('DIMENSIONS_VERIFIED='+ok+' PROTECTED_UNCHANGED='+intact);if(!ok||!intact)throw Error('Read back failed');
-          const p2=await put('/items/'+id+'/description?api_version=2',{plain_text:newDesc});console.log('DESCRIPTION_PUT_HTTP='+p2.status);if(!p2.ok)throw Error('Description rejected');
-          const q=await get('/items/'+id+'/description');const final=await get('/items/'+id+'?include_internal_attributes=true');console.log('DESCRIPTION_VERIFIED='+(q.code===200&&q.body.plain_text===newDesc)+' FINAL_PROTECTED_UNCHANGED='+(final.code===200&&protect(final.body)===protect(b)&&att(final.body,'LENGTH')==='21 cm'&&att(final.body,'WIDTH')==='15 cm'));if(q.code!==200||q.body.plain_text!==newDesc||final.code!==200||protect(final.body)!==protect(b))throw Error('Readback failed');
-          }catch(e){console.error('::error::Targeted Galt dimensions correction not fully verified.');process.exitCode=1;}
-          DOT_UNIQUE
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
