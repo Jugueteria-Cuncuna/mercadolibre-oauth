@@ -111,6 +111,33 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct verified description for exact swing listing" ]]; then
+            node --input-type=module <<'DOT_SWING_DESC'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          const id='MLC1068298397', expected="Hermoso columpio plástico circular de material suave y resistente. Medida 27 x 6 x 27 cm", desired="Columpio de plato circular John, ideal para juegos al aire libre. Su asiento de plástico resistente tiene 28 cm de diámetro y cuenta con cuerda ajustable para colgar.\n\nCaracterísticas:\n- Modelo: Swing Disc, referencia 41408.\n- Color: verde.\n- Diámetro del asiento: 28 cm.\n- Peso máximo soportado: 50 kg.\n- Edad recomendada: desde 3 años.\n- Incluye 1 columpio con cuerda y anilla de suspensión.\n- No incluye pórtico ni estructura de soporte.\n\nUtilizar bajo la supervisión de un adulto.";
+          async function main(){
+           const {seller,envelope}=await relayClient()('read'); const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(grant.pending||!grant.access_token||grant.expires<=Date.now()+60000)throw Error('Grant unavailable');
+           const api='https://api.mercadolibre.com';
+           const headers={Authorization:'Bearer '+grant.access_token};
+           async function get(path){const r=await fetch(api+path,{method:'GET',headers,redirect:'error',signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error('GET HTTP '+r.status);return r.json();}
+           const me=await get('/users/me'); if(String(me.id)!==String(seller)||me.site_id!=='MLC')throw Error('Seller mismatch');
+           const item=await get('/items/'+id+'?include_internal_attributes=true'),old=await get('/items/'+id+'/description');
+           const attr=Object.fromEntries(item.attributes.map(a=>[a.id,a.value_name]));
+           if(item.id!==id||String(item.seller_id)!==String(seller)||item.status!=='active'||attr.SELLER_SKU!=='08-841408'||attr.GTIN!=='4006149414087'||attr.SEAT_LENGTH!=='28 cm'||attr.MAX_WEIGHT_SUPPORTED!=='50 kg'||attr.COLOR!=='Verde'||old.plain_text!==expected)throw Error('Identity or expected content changed');
+           const put=await fetch(api+'/items/'+id+'/description?api_version=2',{method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({plain_text:desired}),redirect:'error',signal:AbortSignal.timeout(20000)});
+           console.log('DESCRIPTION_PUT_HTTP='+put.status);
+           if(!put.ok)throw Error('Description rejected');
+           await put.body?.cancel();
+           const after=await get('/items/'+id+'/description'),updated=await get('/items/'+id+'?include_internal_attributes=true');
+           if(after.plain_text!==desired)throw Error('Readback differs');
+           const protectedSame=['price','available_quantity','status','title','catalog_product_id'].every(k=>item[k]===updated[k])&&JSON.stringify(item.pictures.map(p=>p.id))===JSON.stringify(updated.pictures.map(p=>p.id))&&JSON.stringify(item.attributes)===JSON.stringify(updated.attributes);
+           console.log('DESCRIPTION_VERIFIED=true PROTECTED_UNCHANGED='+protectedSame);
+          }
+          try{await main()}catch(e){console.error('::error::Description operation stopped; no retry. Inspect readback before any new attempt.');process.exitCode=1}
+          DOT_SWING_DESC
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
