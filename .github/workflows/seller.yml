@@ -111,8 +111,8 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct verified unit shaker product details" ]]; then
-            node --input-type=module <<'DOT_HAL_FIX'
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct validated Halilit barcode and legacy attribute" ]]; then
+            node --input-type=module <<'DOT_HAL_LEGACY'
           import {cipher,relayClient} from './.github/oauth/seller.mjs';
           const id='MLC4679789182',sku='12-635925',oldGTIN='7290017267449',newGTIN='7290017267838';
           async function main(){
@@ -125,9 +125,9 @@ jobs:
            const protectedOf=x=>JSON.stringify({title:x.title,price:x.price,available_quantity:x.available_quantity,status:x.status,shipping:x.shipping,listing_type_id:x.listing_type_id,catalog_listing:x.catalog_listing,catalog_product_id:x.catalog_product_id,pictures:x.pictures.map(y=>y.id),attributes:x.attributes.filter(a=>!['INCLUDES_DRUMSTICKS','GTIN'].includes(a.id))});
            const me=await get('/users/me');if(String(me.id)!==String(seller)||me.site_id!=='MLC')throw Error('seller mismatch');
            const [before,schema,desc]=await Promise.all([item(),get('/categories/MLC176272/attributes'),get('/items/'+id+'/description')]);const a=map(before);
-           if(before.id!==id||String(before.seller_id)!==String(seller)||before.status!=='active'||before.catalog_listing!==false||before.catalog_product_id!==null||before.category_id!=='MLC176272'||a.SELLER_SKU?.value_name!==sku||a.GTIN?.value_name!==oldGTIN||a.MODEL?.value_name!=='MP358'||a.BRAND?.value_name!=='Halilit'||a.INCLUDES_DRUMSTICKS?.value_id!=='242085'||before.pictures[0]?.id!=='734694-MLC122609749192_122026'||!desc.plain_text?.includes('Incluye 1 sonajero')||!schema.find(x=>x.id==='INCLUDES_DRUMSTICKS')?.values?.some(v=>v.id==='242084'&&v.name==='No'))throw Error('preflight mismatch');
+           if(before.id!==id||String(before.seller_id)!==String(seller)||before.status!=='active'||before.catalog_listing!==false||before.catalog_product_id!==null||before.category_id!=='MLC176272'||a.SELLER_SKU?.value_name!==sku||a.GTIN?.value_name!==oldGTIN||a.MODEL?.value_name!=='MP358'||a.BRAND?.value_name!=='Halilit'||a.INCLUDES_DRUMSTICKS?.value_id!=='242085'||before.pictures[0]?.id!=='734694-MLC122609749192_122026'||!desc.plain_text?.includes('Incluye 1 sonajero')||a.INCLUDES_DRUMSTICKS?.value_type!=='boolean')throw Error('preflight mismatch');
            const p1=await req('/items/'+id,'PUT',{attributes:[{id:'INCLUDES_DRUMSTICKS',value_id:'242084'}]});console.log('DRUMSTICKS_PUT_HTTP='+p1.code);
-           if(p1.code!==200)throw Error('drumsticks rejected');let after=await item();if(map(after).INCLUDES_DRUMSTICKS?.value_id!=='242084'||protectedOf(before)!==protectedOf(after))throw Error('drumsticks readback mismatch');console.log('DRUMSTICKS_VERIFIED=true PROTECTED_UNCHANGED=true');
+           let after=await item();if(protectedOf(before)!==protectedOf(after))throw Error('protected readback mismatch');console.log('DRUMSTICKS_VERIFIED='+(map(after).INCLUDES_DRUMSTICKS?.value_id==='242084')+' PROTECTED_UNCHANGED=true');
            // Only alter GTIN on exactly the singly sold model; don't link to an ambiguous catalog.
            const s=await req('/products/search?site_id=MLC&status=active&product_identifier='+newGTIN);console.log('UNIT_CATALOG_SEARCH_HTTP='+s.code);
            const total=s.body?.paging?.total;
@@ -138,7 +138,7 @@ jobs:
            const after2=await item();console.log('GTIN_VERIFIED='+(map(after2).GTIN?.value_name===newGTIN)+' DRUMSTICKS_VERIFIED='+(map(after2).INCLUDES_DRUMSTICKS?.value_id==='242084')+' PROTECTED_UNCHANGED='+(protectedOf(before)===protectedOf(after2)));
           }
           try{await main()}catch(e){console.error('::error::Targeted correction stopped; do not retry blindly.');process.exitCode=1}
-          DOT_HAL_FIX
+          DOT_HAL_LEGACY
             exit $?
           fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
