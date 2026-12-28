@@ -111,36 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct validated Halilit barcode and legacy attribute" ]]; then
-            node --input-type=module <<'DOT_HAL_LEGACY'
-          import {cipher,relayClient} from './.github/oauth/seller.mjs';
-          const id='MLC4679789182',sku='12-635925',oldGTIN='7290017267449',newGTIN='7290017267838';
-          async function main(){
-           const {seller,envelope}=await relayClient()('read'); const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-           if(grant.pending||!grant.access_token||grant.expires<=Date.now()+60000)throw Error('Grant unavailable');
-           const api='https://api.mercadolibre.com',headers={Authorization:'Bearer '+grant.access_token};
-           async function req(path,method='GET',body){const r=await fetch(api+path,{method,headers:{...headers,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});return {code:r.status,body:await r.json().catch(()=>null)}}
-           async function get(path){const r=await req(path);if(r.code!==200)throw Error('GET failed');return r.body}
-           const item=()=>get('/items/'+id+'?include_internal_attributes=true'),map=x=>Object.fromEntries(x.attributes.map(a=>[a.id,a]));
-           const protectedOf=x=>JSON.stringify({title:x.title,price:x.price,available_quantity:x.available_quantity,status:x.status,shipping:x.shipping,listing_type_id:x.listing_type_id,catalog_listing:x.catalog_listing,catalog_product_id:x.catalog_product_id,pictures:x.pictures.map(y=>y.id),attributes:x.attributes.filter(a=>!['INCLUDES_DRUMSTICKS','GTIN'].includes(a.id))});
-           const me=await get('/users/me');if(String(me.id)!==String(seller)||me.site_id!=='MLC')throw Error('seller mismatch');
-           const [before,schema,desc]=await Promise.all([item(),get('/categories/MLC176272/attributes'),get('/items/'+id+'/description')]);const a=map(before);
-           if(before.id!==id||String(before.seller_id)!==String(seller)||before.status!=='active'||before.catalog_listing!==false||before.catalog_product_id!==null||before.category_id!=='MLC176272'||a.SELLER_SKU?.value_name!==sku||a.GTIN?.value_name!==oldGTIN||a.MODEL?.value_name!=='MP358'||a.BRAND?.value_name!=='Halilit'||a.INCLUDES_DRUMSTICKS?.value_id!=='242085'||before.pictures[0]?.id!=='734694-MLC122609749192_122026'||!desc.plain_text?.includes('Incluye 1 sonajero')||a.INCLUDES_DRUMSTICKS?.value_type!=='boolean')throw Error('preflight mismatch');
-           const p1=await req('/items/'+id,'PUT',{attributes:[{id:'INCLUDES_DRUMSTICKS',value_id:'242084'}]});console.log('DRUMSTICKS_PUT_HTTP='+p1.code);
-           let after=await item();if(protectedOf(before)!==protectedOf(after))throw Error('protected readback mismatch');console.log('DRUMSTICKS_VERIFIED='+(map(after).INCLUDES_DRUMSTICKS?.value_id==='242084')+' PROTECTED_UNCHANGED=true');
-           // Only alter GTIN on exactly the singly sold model; don't link to an ambiguous catalog.
-           const s=await req('/products/search?site_id=MLC&status=active&product_identifier='+newGTIN);console.log('UNIT_CATALOG_SEARCH_HTTP='+s.code);
-           const total=s.body?.paging?.total;
-           if(s.code!==200||!Number.isSafeInteger(total)||total!==0){console.log('GTIN_SKIP=Catalog search not empty or not available; no linking or retry.');return}
-           if(map(after).GTIN?.value_name!==oldGTIN||after.catalog_product_id!==null)throw Error('GTIN preflight drift');
-           const p2=await req('/items/'+id,'PUT',{attributes:[{id:'GTIN',value_name:newGTIN}]});console.log('GTIN_PUT_HTTP='+p2.code);
-           if(p2.code!==200){console.log('GTIN_REJECTED');return}
-           const after2=await item();console.log('GTIN_VERIFIED='+(map(after2).GTIN?.value_name===newGTIN)+' DRUMSTICKS_VERIFIED='+(map(after2).INCLUDES_DRUMSTICKS?.value_id==='242084')+' PROTECTED_UNCHANGED='+(protectedOf(before)===protectedOf(after2)));
-          }
-          try{await main()}catch(e){console.error('::error::Targeted correction stopped; do not retry blindly.');process.exitCode=1}
-          DOT_HAL_LEGACY
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
