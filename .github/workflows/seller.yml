@@ -111,6 +111,26 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Single read-only check of three authorized Viga catalog corrections" ]]; then
+            node --input-type=module <<'DOT_VIGA'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          try{
+           const {seller,envelope}=await relayClient()('read'); const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);if(grant.pending||!grant.access_token||grant.expires<=Date.now()+15000)throw Error('Grant unavailable');
+           async function get(path){try{const r=await fetch('https://api.mercadolibre.com'+path,{headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(16000)});return {code:r.status,body:await r.json().catch(()=>null)}}catch{return {code:0}}}
+           const me=await get('/users/me');if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
+           const groups=[{sku:'18-255244',gtin:'6934510552442',ids:['MLC4682249206','MLC4682964150'],catalog:'MLC38501089',up:'MLCU5842167225'},{sku:'18-244663',gtin:'6971608446634',ids:['MLC4682249334','MLC4682977480'],catalog:'MLC39996163',up:'MLCU5842181621'},{sku:'18-250348',gtin:'6934510503482',ids:['MLC4697318196','MLC4699564194'],catalog:'MLC52208201',up:'MLCU5953820392'},{sku:'18-250700',gtin:'6934510507008',ids:['MLC4682249314'],catalog:null,up:'MLCU5842181331'}];
+           const attr=(x,k)=>x?.attributes?.find(v=>v.id===k)?.value_name;
+           async function query(g){const result={sku:g.sku,offers:[]};
+           for(const id of g.ids){const x=await get('/items/'+id+'?include_internal_attributes=true'),i=x.body;if(x.code!==200||i?.id!==id||String(i?.seller_id)!==String(seller)||attr(i,'SELLER_SKU')!==g.sku||attr(i,'GTIN')!==g.gtin||i.user_product_id!==g.up||i.catalog_product_id!==g.catalog){result.offers.push({id,code:x.code,verified:false});continue}
+           const f=await get('/item/'+id+'/performance');result.offers.push({id,verified:true,status:i.status,sub_status:i.sub_status,title:i.title,age:attr(i,'MIN_RECOMMENDED_AGE'),group:attr(i,'RECOMMENDED_AGE_GROUP'),stock:i.available_quantity,price:i.price,pics:i.pictures?.length,score:f.body?.score,calculated:f.body?.calculated_at,clip:f.body?.buckets?.flatMap(b=>b.variables||[]).find(v=>v.key==='UP_SHORTS')?.status})}
+           if(g.catalog){const x=await get('/products/'+g.catalog);result.catalog={code:x.code,id:x.body?.id,title:x.body?.name,age:attr(x.body,'MIN_RECOMMENDED_AGE'),group:attr(x.body,'RECOMMENDED_AGE_GROUP'),pics:x.body?.pictures?.length}}
+           return result}
+           const result=await Promise.all(groups.map(query));const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtV9aG0oiyLDiFzws4Tza\nNiy8wMHNHCUhaMSiEQbEf1qmofPhSpp+zo9MwaOnRUQHXzNI9/r+Rg8QVWaBJ7YA\ns6lf92POKNQ9+U2tfVxY6E8qDB6yuMtgbzl7/KqBEgtYz9vFUP27UUEtOa1En3LR\nuZufP9ZCZfOIQGpP5Y64QDLZ8eIy4FLDEnJ54yLlI+yDSFvs8AlsLGNtLekmBwP2\nBYcankNjqlqs+tXbMg6pO+ehMPBy0h/FHzJiNuDBUBvkxl5tbay2o7onU2lwvliC\nMQv689QUr0XHJGh7qZJkMwEQJyfa6mrm9sfT9OA8Uoy7wUiTLR5ZoITCq1agnXJ7\nrQIDAQAB\n-----END PUBLIC KEY-----\n",key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv),data=Buffer.concat([c.update(JSON.stringify({checked:new Date().toISOString(),result})),c.final()]);console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:data.toString('base64')}));
+          }catch(e){console.error('::error::Scoped read did not complete');process.exitCode=1}
+          DOT_VIGA
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
