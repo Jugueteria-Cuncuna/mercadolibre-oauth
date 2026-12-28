@@ -111,40 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Read-only clip quality indicator audit December 28" ]]; then
-            node --input-type=module <<'DOT_UNIQUE'
-          import {cipher,relayClient} from './.github/oauth/seller.mjs';
-          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
-          import {gzipSync} from 'node:zlib';
-          try {
-          const {seller,envelope}=await relayClient()('read');
-          const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-          if(grant.pending||!grant.access_token||grant.expires<=Date.now()+15000)throw Error('Grant unavailable');
-          async function get(path){
-          const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(18000)});
-          return {code:r.status,body:await r.json().catch(()=>null)};
-          }
-          const me=await get('/users/me');
-          if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
-          const ids=['MLC1068298397','MLC4653482836','MLC4679785686','MLC4682236462','MLC4559714562','MLC996958364','MLC4679789182','MLC2237933747','MLC2250548347','MLC2250548349'];
-          async function inspect(id){
-          try{
-          const item=await get('/items/'+id+'?include_internal_attributes=true');
-          if(item.code!==200||item.body?.id!==id||String(item.body?.seller_id)!==String(seller))return {id,item_http:item.code,verified:false};
-          const p=await get('/item/'+id+'/performance'),x=item.body,y=p.body;
-          const v=y?.buckets?.flatMap(b=>b.variables??[]).find(v=>v.key==='UP_SHORTS'||v.key==='SHORTS'||v.rules?.some(r=>r.key==='UP_HAS_SHORTS'));
-          return {id,verified:true,title:x.title,sku:x.attributes?.find(a=>a.id==='SELLER_SKU')?.value_name,state:x.status,legacy_video_id:typeof x.video_id==='string'&&x.video_id.length>0,performance_http:p.code,score:y?.score,evaluated:y?.calculated_at,clip:v?{key:v.key,score:v.score,status:v.status,evaluated:v.calculated_at,rules:v.rules?.map(r=>({key:r.key,progress:r.progress,status:r.status}))}:null};
-          }catch{return {id,verified:false,error:'request_failed'}}
-          }
-          const result=[];for(let n=0;n<ids.length;n+=3){result.push(...await Promise.all(ids.slice(n,n+3).map(inspect)));}
-          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkjSteMYvMEXvwog+uqV2\nI5oFzXVXr7VGDwWzPIuYTuAqt9iLLTs1VKsu8AKRX1YVOUZnWeduFbgZk8rZyqDJ\nqk0plPJtIPIA5lnQCXhdF2S2sMNDp20WylaIqtJlOgNhL20F5UK4jsRBCG8afUwR\nLzNFPqjOi9zppCk53amQm7RTcVup7XHHyWx+kM/LEaImtEM+eFqrp6UbXL44Bl3F\nYTeO961wIlzaAJ71RwIKTh7vJNAcL8HWXal0P/MNQSr68V/I2O2N3IQAfAGbprfM\nhJIfJw4G7r6c+MODXBh6FIfZi0hNLHeA8fR90yfE5XP7Po+OMEmpcGqdrDEPu1Ws\nKQIDAQAB\n-----END PUBLIC KEY-----",key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
-          const enc=Buffer.concat([c.update(gzipSync(JSON.stringify(result))),c.final()]);
-          console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
-          console.log('READ_ONLY_DONE');
-          }catch(e){console.error('::error::Targeted read-only verification failed. No changes made.');process.exitCode=1;}
-          DOT_UNIQUE
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
