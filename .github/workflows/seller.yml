@@ -111,40 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Recheck ten Mercado Libre quality listings and exact Gallo family read-only" ]]; then
-            node --input-type=module <<'DOT_PAGE3'
-          import {cipher,relayClient} from './.github/oauth/seller.mjs';
-          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
-          try{
-           const {seller,envelope}=await relayClient()('read');
-           const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-           if(grant.pending||!grant.access_token||grant.expires<=Date.now()+30000)throw Error('Grant unavailable');
-           async function get(path){try{const r=await fetch('https://api.mercadolibre.com'+path,{headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(18000)});return {code:r.status,body:await r.json().catch(()=>null)}}catch{return {code:0,body:null}}}
-           const me=await get('/users/me');if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
-           const targets=[["MLC2418517957","08-21004126"],["MLC2420505851","09-783089"],["MLC4679776520","12-635703"],["MLC4679776530","12-600498"],["MLC4679789180","12-610200"],["MLC4679851536","12-634424"],["MLC4682236418","08-21005236"],["MLC4682237012","12-90071"],["MLC4682237916","17-91986"],["MLC4682249206","18-255244"]];
-           const attr=(i,k)=>i?.attributes?.find(v=>v.id===k)?.value_name;
-           const summary=i=>({id:i.id,title:i.title,family_name:i.family_name,family_id:i.family_id,up:i.user_product_id,status:i.status,sub_status:i.sub_status,stock:i.available_quantity,price:i.price,sold:i.sold_quantity,category:i.category_id,domain:i.domain_id,catalog:i.catalog_product_id,catalog_listing:i.catalog_listing,pics:i.pictures?.map(v=>({id:v.id,size:v.max_size})),model:attr(i,'MODEL'),sku:attr(i,'SELLER_SKU'),gtin:attr(i,'GTIN'),min_age:attr(i,'MIN_RECOMMENDED_AGE'),max_age:attr(i,'MAX_RECOMMENDED_AGE'),age_group:attr(i,'RECOMMENDED_AGE_GROUP')});
-           async function inspect([id,sku]){
-            const item=await get('/items/'+id+'?include_internal_attributes=true'); const i=item.body;
-            if(item.code!==200||i?.id!==id||String(i.seller_id)!==String(seller)||attr(i,'SELLER_SKU')!==sku)return {id,verified:false,code:item.code};
-            const perf=await get('/item/'+id+'/performance');const vars=perf.body?.buckets?.flatMap(b=>b.variables||[])??[];
-            let r={id,verified:true,item:summary(i),performance:{code:perf.code,score:perf.body?.score,calculated_at:perf.body?.calculated_at,shorts:vars.find(v=>v.key==='UP_SHORTS'),pending:vars.filter(v=>v.status==='PENDING').map(v=>({key:v.key,title:v.title,score:v.score}))}};
-            if(i.status==='under_review'||i.status==='paused'){const m=await get('/moderations/last_moderation/'+id+'-ITM');r.moderation={code:m.code,body:m.code===200?m.body:null}}
-            if(id==='MLC4682249206'){
-             const fam=await get('/user-products-families/'+i.family_id+'/user-products');r.family={code:fam.code,ids:fam.body?.user_products_ids};
-             const ups=Array.isArray(fam.body?.user_products_ids)?fam.body.user_products_ids.slice(0,10):[i.user_product_id];
-             r.familyMembers=[];
-             for(const up of ups){const l=await get('/users/'+seller+'/items/search?user_product_id='+up+'&limit=50');let e={up,code:l.code,total:l.body?.paging?.total,items:[]};for(const id2 of (l.body?.results||[]).slice(0,12)){const a=await get('/items/'+id2+'?include_internal_attributes=true');if(a.code===200&&String(a.body?.seller_id)===String(seller))e.items.push(summary(a.body));else e.items.push({id:id2,code:a.code});}r.familyMembers.push(e)}
-            }
-            return r;
-           }
-           const result=[];for(let j=0;j<targets.length;j+=3)result.push(...await Promise.all(targets.slice(j,j+3).map(inspect)));
-           const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuaKfG6il0ZRJygKz9eVH\nMcc9zaNrvxJtttUxCOs0puoXQDSK+KzBUQvVsD6+bPdfdWNA0Ca0FK8g2znhgzUi\n1/rUp1qJgdpOPwXPDWwdIzUaqhx9BPkjiLAMTufb29laq8K4k8hunJsiIaRrHe4b\nFlP2gRaNxPp+m3oWKCFiS1j5hAz5MU3p6MiKG9u6UlSg5YCG07IV9DNKOhqAM8J7\nUQi1KJ7CTKAcbQY4in6qWzrekV5qs2wN9Q9GwnFNCHtS/lp6mgrdDh8L77nm6FHg\nTGJUO/SJQbxwNb/r39J5tpxEHKiPfDisMCt6Yt2B4zf4XvKFNzKsKcOsTwBNQhjv\nnQIDAQAB\n-----END PUBLIC KEY-----\n",key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv),data=Buffer.concat([c.update(JSON.stringify({checked:new Date().toISOString(),result})),c.final()]);
-           console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:data.toString('base64')}));console.log('READ_ONLY_DONE');
-          }catch{console.error('::error::Read-only verification did not complete');process.exitCode=1;}
-          DOT_PAGE3
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
