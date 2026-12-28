@@ -111,6 +111,72 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Check today's Mercado Libre dispatch with encrypted API diagnostics" ]]; then
+            node --input-type=module <<'PRIVATE_DISPATCH_DIAG'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          const report={checked:new Date().toISOString(),tests:[],orders:[],complete:false};
+          const pk="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqlOOhtNmxVMjuZsUkivH\nPx5GflXcWapc1HhctG3CU3G7mNqQ6JewPfV1lWyozrGdY1UgkX2gMWnyd1VF+M5p\n7Bdy41d3CUVm2plzZGkVZX27Nq7k4+ycDfH/5qFT961HHEpkQ0pj5v2jD0Vi3Nrs\nh5Cg9+aVG1R3bgVTnhGd18IbDKjmEf4Go4esGH+5AYqshFqEMNWBnfde3rGMejIM\nA/PVi9Dsi+OSMof7HkB7onMPkW2GXnyhxexyJqW/ZquhKXFste6p9l+ixJSuMm/m\n8DXEFb5sAMr+KcxP+bneoZYabkpJTv5SxIqWFtHTxra0n3w7ks9lCcAytIm8zt3a\nlQIDAQAB\n-----END PUBLIC KEY-----\n";
+          const env=process.env;
+          let token,seller,expires;
+          const known=['2000016860996251','2000020352109828','2000020385755136'];
+          const id=v=>String(v??'');
+          async function req(path,params={},headers={}){
+           const u=new URL('https://api.mercadolibre.com'+path);for(const [k,v] of Object.entries(params))u.searchParams.set(k,String(v));
+           if(Date.now()+15000>=expires)return {http:401,body:null};
+           const r=await fetch(u,{method:'GET',headers:{Authorization:'Bearer '+token,...headers},redirect:'error',signal:AbortSignal.timeout(20000)});
+           const b=await r.json().catch(()=>null);
+           return {http:r.status,body:b};
+          }
+          function diag(label,r){report.tests.push({label,http:r.http,error:r.http>=400?{error:r.body?.error,message:r.body?.message,code:r.body?.code,cause:r.body?.cause}:null,total:r.body?.paging?.total})}
+          const thin=o=>({id:id(o.id),pack_id:id(o.pack_id),date_created:o.date_created,status:o.status,fulfilled:o.fulfilled,shipping_id:id(o.shipping?.id),tags:o.tags,items:(o.order_items||[]).map(i=>({sku:i.item?.seller_sku||i.item?.seller_custom_field||'',product:i.item?.title||'',quantity:i.quantity}))});
+          async function main(){
+           if(env.GITHUB_REPOSITORY!=='Jugueteria-Cuncuna/mercadolibre-oauth'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='push'||env.GITHUB_RUN_ATTEMPT!=='1')throw Error('guard');
+           const g=await relayClient()('read');seller=g.seller;const grant=cipher(env.MELI_CLIENT_SECRET,seller).open(g.envelope); if(grant.pending||!grant.access_token||grant.expires<=Date.now()+60000)throw Error('grant unavailable');
+           token=grant.access_token;expires=grant.expires;
+           report.grantScope=typeof grant.scope==='string'?grant.scope:null;
+           const me=await req('/users/me');diag('users/me',me);if(me.http!==200||id(me.body?.id)!==id(seller)||me.body?.site_id!=='MLC')throw Error('identity');
+           const base={seller,limit:50,offset:0};
+           const queries=[['search_basic','/orders/search',base],['search_paid','/orders/search',{...base,'order.status':'paid'}],['search_recent','/orders/search/recent',base],['search_today','/orders/search',{...base,'order.date_created.from':'2026-12-28T00:00:00.000-03:00'}]];
+           let accepted;
+           for(const [label,path,params] of queries){const r=await req(path,params);diag(label,r);if(r.http===200&&Array.isArray(r.body?.results)&&Number.isInteger(r.body?.paging?.total)){accepted={label,path,params,r};break;}}
+           const map=new Map();
+           if(accepted){
+           const {label,path,params}=accepted;let r=accepted.r,offset=0,total=r.body.paging.total;report.search=label;
+           for(let n=0;n<100;n++){
+           if(r.http!==200||!Array.isArray(r.body?.results)||r.body.paging?.total!==total)break;
+           const batch=r.body.results;
+           for(const o of batch){if(id(o.seller?.id)!==id(seller))throw Error('order identity');if(!map.has(id(o.id)))map.set(id(o.id),thin(o))}
+           offset+=batch.length;if(offset>=total){report.complete=map.size===total;break}if(!batch.length)break;
+           r=await req(path,{...params,offset});
+           }
+           report.scanned=map.size;report.total=total;
+           }
+           for(const oid of known){const r=await req('/orders/'+oid);diag('direct_order_'+oid,r);if(r.http===200&&id(r.body?.seller?.id)===id(seller))map.set(oid,thin(r.body))}
+           const shipMap=new Map();
+           for(const o of map.values()){
+           if(o.status==='cancelled'||o.fulfilled===true||['delivered','shipped'].includes(o.status))continue;
+           if(!/^\d+$/.test(o.shipping_id)){report.orders.push(o);continue}
+           if(!shipMap.has(o.shipping_id)){
+           const r=await req('/shipments/'+o.shipping_id,{}, {'x-format-new':'true'});
+           const d=r.body;let ss={http:r.http};if(r.http===200){const sla=await req('/shipments/'+o.shipping_id+'/sla');ss={http:200,status:d.status,substatus:d.substatus,logistic_type:d.logistic_type,shipping_option:{estimated_handling_limit:d.shipping_option?.estimated_handling_limit,estimated_delivery_limit:d.shipping_option?.estimated_delivery_limit},sla:{http:sla.http,status:sla.body?.status,expected_date:sla.body?.expected_date}};}
+           shipMap.set(o.shipping_id,ss);
+           }
+           o.shipment=shipMap.get(o.shipping_id);
+           if(!['delivered','shipped','cancelled','returned','not_delivered'].includes(o.shipment.status))report.orders.push(o)
+           }
+           const directShip=await req('/shipments/48910937396',{}, {'x-format-new':'true'});diag('direct_shipment',directShip);
+          }
+          try{await main()}catch(e){report.error=String(e.name)}
+          finally{const k=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',k,iv);
+          const enc=Buffer.concat([c.update(JSON.stringify(report),'utf8'),c.final()]);
+          const payload=Buffer.concat([iv,c.getAuthTag(),enc]).toString('base64');
+          const wrap=publicEncrypt({key:pk,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},k).toString('base64');
+          console.log('PRIVATE_KEY_WRAP '+wrap);for(let i=0;i<payload.length;i+=2400)console.log('PRIVATE_RESULT '+payload.slice(i,i+2400));
+          console.log('Read-only diagnostic completed.');}
+          PRIVATE_DISPATCH_DIAG
+            exit $?
+          fi
           if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Correct ten verified Mercado Libre page 3 listings" ]]; then
             node --input-type=module <<'DOT_P3_FIX'
           import {cipher,relayClient} from './.github/oauth/seller.mjs';
