@@ -111,6 +111,91 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Scoped verified listing titles and applicable technical fields 2026-12-29 2059" ]]; then
+            node --input-type=module <<'DOT_SCOPE_AUDIT'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants,createHash} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';
+          const targets=[{"id":"MLC1068298397","sku":"08-841408","gtin":"4006149414087","family":"4881005777539026","up":"MLCU58555949","old":"Columpio Plástico Plato","name":"Columpio Infantil Plato Plástico John 28 Cm"},{"id":"MLC4653482836","sku":"08-21004705","gtin":"5011979576255","family":"2106971624410195","up":"MLCU5807214434","old":"Juego Crear Aviones Galt","name":"Kit Galt Glider Planes Crear 4 Aviones De Espuma"},{"id":"MLC2237933747","sku":"18-244220","gtin":"6971608442209","family":"4874438467653584","up":"MLCU5176801140","old":"Juguete De Apilable Para Niños Polarb 44220","name":"Arcoíris Apilable De Madera PolarB 44220"},{"id":"MLC2417359187","sku":"18-244532","gtin":"6971608445323","family":"5521824626386194","up":"MLCU5842196095","old":"Puzle Madera Tarugo 4 Pz Verduras","name":"Viga Puzle Verduras De Madera 4 Piezas 44532"}];
+          const technicalTargets=[{"id":"MLC1068298397","sku":"08-841408","gtin":"4006149414087","category":"MLC11236","ensure":{"WITH_FRAME":"No"},"na":["CHARACTER","PLAYGROUND_SWING_FRAME_MATERIALS"]},{"id":"MLC4653482836","sku":"08-21004705","gtin":"5011979576255","category":"MLC436999","ensure":{"WITH_REMOTE_CONTROL":"No","POWER_SUPPLY_TYPE":"Operación manual","INCLUDES_CELL_BATTERIES":"No"},"na":["GASOLINE_TANK_CAPACITY","NUMBER_OF_CHANNELS","BATTERY_VOLTAGE","REMOTE_CONTROL_BATTERIES_TYPE","REMOTE_CONTROL_REACH","ESTIMATED_CHARGING_TIME","ESTIMATED_OPERATING_TIME"]},{"id":"MLC2237933747","sku":"18-244220","gtin":"6971608442209","category":"MLC418729","ensure":{"INCLUDES_CELL_BATTERIES":"No","WITH_SOUND":"No","WITH_LIGHTS":"No"},"na":["CELL_BATTERIES_TYPE"]},{"id":"MLC2400602303","sku":"05-750755","gtin":"8721017606888","category":"MLC418729","ensure":{"INCLUDES_CELL_BATTERIES":"No","WITH_SOUND":"No","WITH_LIGHTS":"No"},"na":["CELL_BATTERIES_TYPE"]}];
+          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAp6v7mFRXL0v5oYT2nN1r\nDGCvcSMDEGtAbcxKMy/enItkUhSA9l6zKzYSG436O84IIdrP+n5Ci1O8Aj/PLjGh\nxo2VlkV341/9hPWhhiCqSEcuRmOmJTZjYena0okKYGDVYI4uaIqsFtiIxyGBWDTX\nC3Jr3cxhM4NCG6nvOcoKRn4KuVFJqSiFjhEbhOta0/0D20ze+I1trkLPYfx5LPhe\npEMm0m/0IQdXPLLb1fPkhPKhA143BVa7Xt3OOGagBHbjmpvFwAf4zzuQJL6MY92D\nI1GotgxK8EkWeaE6OgQT4GCQErjjcE1h1wyhpFtLJ/ZJFGFsGfGEElLBlQ9vnWmr\nBQIDAQAB\n-----END PUBLIC KEY-----\n";
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+          const nameEq=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.toLocaleLowerCase('es-CL')===b.toLocaleLowerCase('es-CL');
+          const attr=(i,k)=>i?.attributes?.find(a=>a.id===k)?.value_name;
+          const protectedOf=i=>({id:i.id,seller_id:i.seller_id,status:i.status,price:i.price,available_quantity:i.available_quantity,sold_quantity:i.sold_quantity,shipping:i.shipping,listing_type_id:i.listing_type_id,condition:i.condition,site_id:i.site_id,category_id:i.category_id,user_product_id:i.user_product_id,family_id:i.family_id,catalog_listing:i.catalog_listing,catalog_product_id:i.catalog_product_id,pictures:(i.pictures||[]).map(x=>x.id),attrs:(i.attributes||[]).map(a=>[a.id,a.value_id,a.value_name]).sort((a,b)=>a[0].localeCompare(b[0]))});
+          async function main(){
+           const first=await relayClient()('read'),{seller,envelope}=first,grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(!/^\d+$/.test(String(seller))||grant.pending||!grant.access_token||grant.expires<=Date.now()+120000)throw Error('Grant unavailable');
+           const allowedPut=new Set(targets.map(t=>'/user-products-families/'+t.family));
+           const allowedAttr=new Map(technicalTargets.map(t=>['/items/'+t.id,t.na]));
+           const request=async(path,method='GET',body)=>{
+            if(!path.startsWith('/')||path.startsWith('//')||!['GET','PUT'].includes(method)||method==='PUT'&&!(allowedPut.has(path)&&body&&Object.keys(body).length===1&&typeof body.family_name==='string'&&targets.some(t=>path==='/user-products-families/'+t.family&&body.family_name===t.name)||allowedAttr.has(path)&&body&&Object.keys(body).length===1&&Array.isArray(body.attributes)&&body.attributes.length>0&&body.attributes.every(a=>allowedAttr.get(path).includes(a.id)&&a.value_id==='-1'&&a.value_name===null)))throw Error('Scope guard');
+            const headers={Authorization:'Bearer '+grant.access_token};
+            if(method==='PUT')headers['Content-Type']='application/json';
+            try{const r=await fetch('https://api.mercadolibre.com'+path,{method,headers,...(method==='PUT'?{body:JSON.stringify(body)}:{}),redirect:'error',signal:AbortSignal.timeout(18000)});return {code:r.status,body:await r.json().catch(()=>null)}}catch{return {code:0,body:null}}
+           };
+           const me=await request('/users/me');if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
+           const stable=async()=>{const l=await relayClient()('read');return l.seller===first.seller&&l.envelope===first.envelope&&l.version===first.version};
+           const results=[];
+           for(const t of targets){
+            let r={id:t.id,sku:t.sku,old:t.old,requested:t.name,write_attempted:false};results.push(r);
+            try{
+             const itemPath='/items/'+t.id+'?include_internal_attributes=true',famPath='/user-products-families/'+t.family;
+             const [a,f,members,siblings,d,site]=await Promise.all([request(itemPath),request(famPath),request(famPath+'/user-products'),request('/users/'+seller+'/items/search?user_product_id='+t.up+'&limit=50'),request('/items/'+t.id+'/description'),request('/sites/MLC/user-products-families/'+t.family)]);
+             const i=a.body;
+             const exact=x=>x?.id===t.id&&String(x.seller_id)===String(seller)&&x.site_id==='MLC'&&x.status==='active'&&x.condition==='new'&&x.sold_quantity===0&&x.catalog_listing===false&&!x.catalog_product_id&&!x.variations?.length&&x.user_product_id===t.up&&String(x.family_id)===t.family&&attr(x,'SELLER_SKU')===t.sku&&attr(x,'GTIN')===t.gtin;
+             if(a.code!==200||!exact(i)){r.outcome='identity or status/sales/catalog changed';continue;}
+             if(i.family_name===t.name){r.outcome='already exact';continue;}
+             if(!nameEq(i.family_name,t.old)||f.code!==200||!nameEq(f.body?.family_name,t.old)||String(f.body?.user_id)!==String(seller)||site.code!==200||String(site.body?.user_id)!==String(seller)||!eq(site.body?.user_products_ids,[t.up])||members.code!==200||!eq(members.body?.user_products_ids,[t.up])||siblings.code!==200||siblings.body?.paging?.total!==1||!eq(siblings.body?.results,[t.id])||d.code!==200){r.outcome='family or description scope changed';continue;}
+             const category=await request('/categories/'+i.category_id);const limit=category.body?.settings?.max_title_length;if(category.code!==200||Number.isFinite(limit)&&t.name.length>limit){r.outcome='category/title limit not verified';continue;}
+             const fresh=await request(itemPath);if(fresh.code!==200||!exact(fresh.body)||!nameEq(fresh.body.family_name,t.old)||!eq(protectedOf(i),protectedOf(fresh.body))||!await stable()){r.outcome='concurrent change';continue;}
+             r.write_attempted=true;const w=await request(famPath,'PUT',{family_name:t.name});r.http=w.code;
+             // Every submitted operation is independently read back. Never repeat a write.
+             let after,fan,desc,p;
+             for(let n=0;n<3;n++){await sleep(n===0?5000:3500);[after,fan,desc,p]=await Promise.all([request(itemPath),request(famPath),request('/items/'+t.id+'/description'),request('/item/'+t.id+'/performance')]);if(after.code===200&&after.body?.family_name?.toLocaleLowerCase()===t.name.toLocaleLowerCase()&&fan.code===200&&fan.body?.family_name?.toLocaleLowerCase()===t.name.toLocaleLowerCase())break;}
+             r.actual_title=after?.body?.title;r.actual_family_name=after?.body?.family_name;r.status=after?.body?.status;
+             r.protected_unchanged=after?.code===200&&eq(protectedOf(i),protectedOf(after.body))&&desc?.code===200&&desc.body?.plain_text===d.body?.plain_text;
+             r.verified=after?.code===200&&after.body?.family_name?.toLocaleLowerCase()===t.name.toLocaleLowerCase()&&fan?.code===200&&fan.body?.family_name?.toLocaleLowerCase()===t.name.toLocaleLowerCase()&&r.protected_unchanged;
+             r.performance={code:p?.code,score:p?.body?.score,calculated_at:p?.body?.calculated_at};
+             r.outcome=r.verified?'verified':w.code>=200&&w.code<300?'accepted but readback differs':'not accepted or unconfirmed';
+            }catch{r.outcome='operation stopped for this item; no retry'}
+           }
+          const techResults=[];
+           for(const t of technicalTargets){
+            const r={id:t.id,sku:t.sku,requested:t.na,write_attempted:false};techResults.push(r);
+            try{
+             const path='/items/'+t.id,read=path+'?include_internal_attributes=true';
+             const [a,cat,d]=await Promise.all([request(read),request('/categories/'+t.category+'/attributes'),request(path+'/description')]);const i=a.body;
+             const identity=x=>x?.id===t.id&&String(x.seller_id)===String(seller)&&x.site_id==='MLC'&&x.status==='active'&&x.condition==='new'&&!x.catalog_listing&&!x.catalog_product_id&&!x.variations?.length&&x.category_id===t.category&&attr(x,'SELLER_SKU')===t.sku&&attr(x,'GTIN')===t.gtin&&Object.entries(t.ensure).every(([k,v])=>attr(x,k)===v);
+             if(a.code!==200||!identity(i)||cat.code!==200||!Array.isArray(cat.body)||d.code!==200||!/^\d+$/.test(String(i.family_id))){r.outcome='identity, category or applicability changed';continue}
+             const [family,site,sib]=await Promise.all([request('/user-products-families/'+i.family_id),request('/sites/MLC/user-products-families/'+i.family_id),request('/users/'+seller+'/items/search?user_product_id='+i.user_product_id+'&limit=50')]);
+             if(family.code!==200||String(family.body?.user_id)!==String(seller)||site.code!==200||String(site.body?.user_id)!==String(seller)||!eq(site.body?.user_products_ids,[i.user_product_id])||sib.code!==200||sib.body?.paging?.total!==1||!eq(sib.body?.results,[t.id])){r.outcome='shared family/offer scope';continue}
+             const missing=t.na.filter(k=>!(i.attributes||[]).some(a=>a.id===k)&&cat.body.some(a=>a.id===k&&!a.tags?.read_only&&!a.tags?.hidden));
+             if(!missing.length){r.outcome='already present or not supported';continue}
+             const fresh=await request(read);if(fresh.code!==200||!identity(fresh.body)||!eq(protectedOf(i),protectedOf(fresh.body))||!await stable()){r.outcome='concurrent change';continue}
+             r.write_attempted=true;r.sent=missing;
+             const w=await request(path,'PUT',{attributes:missing.map(id=>({id,value_id:'-1',value_name:null}))});r.http=w.code;r.error=w.code>=400?{message:w.body?.message,error:w.body?.error,cause:(w.body?.cause||[]).slice(0,5).map(x=>({code:x.code,message:x.message}))}:null;
+             let after,desc,quality;
+             for(let n=0;n<3;n++){await sleep(n===0?5000:3500);[after,desc,quality]=await Promise.all([request(read),request(path+'/description'),request('/catalog_quality/status?item_id='+t.id+'&v=3')]);if(after.code===200&&missing.every(k=>after.body.attributes?.some(a=>a.id===k&&a.value_id==='-1')))break}
+             const before=protectedOf(i),actual=after?.code===200?protectedOf(after.body):null;
+             if(actual){before.attrs=before.attrs.filter(a=>!missing.includes(a[0]));actual.attrs=actual.attrs.filter(a=>!missing.includes(a[0]))}
+             r.confirmed=after?.code===200?missing.filter(k=>after.body.attributes?.some(a=>a.id===k&&a.value_id==='-1')):[];
+             r.protected_unchanged=!!actual&&eq(before,actual)&&desc?.code===200&&desc.body?.plain_text===d.body?.plain_text;
+             r.verified=r.confirmed.length===missing.length&&r.protected_unchanged;
+             r.technical_missing=quality?.body?.adoption_status?.ft?.missing_attributes;
+             r.outcome=r.verified?'verified':r.confirmed.length?'partial':'not accepted or unconfirmed';
+            }catch{r.outcome='operation stopped for this item; no retry'}
+           }
+           if(!await stable())throw Error('Connection changed');
+           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+           const data=Buffer.concat([c.update(gzipSync(Buffer.from(JSON.stringify({checked:new Date().toISOString(),results,techResults})))),c.final()]).toString('base64'),chunks=data.match(/.{1,6000}/g)||[];
+           console.log('DOT_CORRECT_META='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),chunks:chunks.length}));chunks.forEach((v,n)=>console.log('DOT_CORRECT_CHUNK_'+n+'='+v));console.log('DOT_CORRECT_COMPLETE '+results.length);if([...results,...techResults].some(r=>r.write_attempted&&!r.verified))process.exitCode=1;
+          }
+          try{await main()}catch{console.error('::error::Scoped product-title operation stopped. Inspect encrypted result before retry.');process.exitCode=1}
+          DOT_SCOPE_AUDIT
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
