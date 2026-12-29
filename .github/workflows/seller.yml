@@ -111,6 +111,31 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Verify selected publication quality 2026-12-29 read-only" ]]; then
+          node --input-type=module <<'DOT_2912'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          const ids=["MLC4682249232","MLC4682249266","MLC4682249314","MLC4682249318","MLC4682249334","MLC4699564194","MLC996958364","MLC939807361","MLC4653016982","MLC3117616546","MLC4682977480","MLC4697318196","MLC4559714562"], pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyu6KNtrtfr9kNZyEdqoZ\n1gjwC9DgwZ5sm60uoJwMhwN7PahcGJYHXW2rSjLeA20DoNSjMdfiZXvyfGdCXu3W\nnG/yGyRfVGiOtMyykmrxjsJdYZveNLiraH5IVo9dLui3RSQJXIV/oH+ZP/lUWYp0\n4M8tRqWsC5z+MtMNGSUPQ03uMN0A9Rd9sTEviPNFCE/EHaf4ih64RO6wkfnhcPpa\n2c8rPWBq3tJ90OjRHAn0dTzZfDf+MkFe/X++BI4+EyiV7Qh226ZmfaWNK8Thmgtr\nUZB1z/MmWGx9saR3ev1x9l8fQYPuXJuY6ZSK02SQFRTE1bK3jGOn80pZ+NhB2Q4M\newIDAQAB\n-----END PUBLIC KEY-----";
+          try {
+          const first=await relayClient()('read'), {seller,envelope,version}=first;
+          if(!/^\d+$/.test(seller)||!envelope||!Number.isSafeInteger(version))throw Error('Storage unavailable');
+          const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+          if(grant.pending||!grant.access_token||grant.expires<Date.now()+30000)throw Error('Grant not ready');
+          const get=async(path)=>{try{const r=await fetch('https://api.mercadolibre.com'+path,{headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(15000)});return {status:r.status,data:r.ok?await r.json():null}}catch{return {status:0,data:null}}};
+          const me=await get('/users/me');if(me.status!==200||String(me.data.id)!==seller||me.data.site_id!=='MLC')throw Error('Seller verification failed '+me.status);
+          const rows=[];
+          for(const id of ids){
+           const [a,b]=await Promise.all([get('/items/'+id),get('/item/'+id+'/performance')]);
+           const v=a.data; if(v && (v.id!==id||String(v.seller_id)!==seller))throw Error('Listing scope mismatch');
+           const attrs=(v?.attributes||[]).filter(x=>['SELLER_SKU','GTIN','MODEL','MIN_RECOMMENDED_AGE','RECOMMENDED_AGE_GROUP','MAX_RECOMMENDED_AGE'].includes(x.id)).map(x=>({id:x.id,value:x.value_name}));
+           rows.push({id,item_status:a.status,performance_status:b.status,item:v?{status:v.status,sub_status:v.sub_status,attrs,pics:v.pictures?.length,catalog_product_id:v.catalog_product_id,catalog_listing:v.catalog_listing}:null,performance:b.data});
+          }
+          const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv),enc=Buffer.concat([c.update(JSON.stringify({rows,time:new Date().toISOString()})),c.final()]);
+          console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
+          }catch(e){console.error('Read-only check failed. '+(e?.message?.startsWith('Seller verification failed')?e.message:'No private details logged.'));process.exitCode=1;}
+          DOT_2912
+          exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
