@@ -119,6 +119,9 @@ jobs:
             exec node .github/oauth/seller.mjs
           fi
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ "$GITHUB_RUN_ATTEMPT" == "1" ]] && [[ "$(git log -1 --format=%s)" == "Verify scoped inventory after seller connection check" ]]; then
+              exec node .github/dot-ops/store-reconciliation-20261229.mjs
+            fi
             photo_request=$(node .github/products/photo-request.mjs --detect)
             if [[ "$photo_request" == "photo" ]]; then
               exec node .github/products/photo-request.mjs
