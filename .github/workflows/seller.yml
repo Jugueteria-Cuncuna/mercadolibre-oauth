@@ -111,63 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Run encrypted read-only order reconciliation 2026-12-29" ]]; then
-          node --input-type=module <<'JS'
-          import {cipher,relayClient} from './.github/oauth/seller.mjs';
-          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
-          const env=process.env, pk="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyHo3tkvzkSzEtjwDmVqS\nsZtt6YdbVrZz+hJkVXH7kLk7TeZFJXi3Xogjy0Ustds+tvtr70CoeiF9k8fO2boD\nMJfGI1i8HYcW4KzijFnJYgESlFIwIZa67wQ7SZvEc6Pevx6Nt+U42Ftsjhg3vzWv\n1qcf+AniWN0lWA9qR7acoRYS6RMxCnLZtNHwFAIBjPBFw/gXLfgScztmlIp1g2br\nmTwb8PMEyJJGoRad4gFn/mJ3InERdt16CnIgIKKu2kMQv5JCl588WupEOkMUTvxb\no6Kx+b/d7TAzin3b0F1Y+BlhLn165/83sw6ZSwyGAfL4DVFlgYj/UozHb76Ui7Az\nkxR6qtGm77ylJ03MFbcLZdyiSFwE3uD0dTJEi3xSb8fue0F/NpUqgeM/Fz4yAFTU\nuGmQq8/Hn/U0A3lvjn08vFfEvrQrhc18qgmRa1XIr0z17u5YghbdW0TttkyrI4cD\nqX71yM93BWbWlyISlxmZE6r8KhUySMebConcdsLgNHABAgMBAAE=\n-----END PUBLIC KEY-----\n", report={checked:new Date().toISOString(),orders:[],errors:[],coverage:{}};
-          let token,expires;
-          const assert=(x)=>{if(!x)throw Error('guard')}, id=x=>String(x??'');
-          async function req(path,params={},headers={}) {
-           assert(path==='/users/me'||path==='/orders/search'||/^\/shipments\/\d+(?:\/sla)?$/.test(path));
-           const url=new URL('https://api.mercadolibre.com'+path);
-           for(const [k,v] of Object.entries(params))url.searchParams.set(k,String(v));
-           if(Date.now()+15000>=expires)return {http:401};
-           for(let attempt=0;attempt<3;attempt++){
-            const r=await fetch(url,{method:'GET',headers:{Authorization:'Bearer '+token,...headers},redirect:'error',signal:AbortSignal.timeout(20000)});
-            if([429,500,502,503,504].includes(r.status)&&attempt<2){await new Promise(r=>setTimeout(r,1000*(attempt+1)));continue}
-            const data=r.ok?await r.json():null;return {http:r.status,data};
-           }
-          }
-          async function main(){
-           assert(env.GITHUB_REPOSITORY==='Jugueteria-Cuncuna/mercadolibre-oauth'&&env.GITHUB_REF==='refs/heads/main'&&env.GITHUB_EVENT_NAME==='push'&&env.GITHUB_RUN_ATTEMPT==='1');
-           report.phase='identity';const relay=relayClient(),g=await relay('read'),seller=g.seller,grant=cipher(env.MELI_CLIENT_SECRET,seller).open(g.envelope);
-           report.phase='validity';assert(!grant.pending&&grant.access_token&&grant.expires>Date.now()+60000); token=grant.access_token;expires=grant.expires;
-           report.phase='orders';const me=await req('/users/me');report.coverage.me_http=me.http;assert(me.http===200&&id(me.data.id)===seller&&me.data.site_id==='MLC');
-           const from='2026-11-30T03:00:00.000Z',to=report.checked;
-           let offset=0,total=null;const seen=new Set();report.coverage={...report.coverage,from,to,complete:false};
-           for(let page=0;page<100;page++){
-            const q=await req('/orders/search',{seller,'order.date_created.from':from,'order.date_created.to':to,sort:'date_desc',limit:50,offset});
-            report.coverage.orders_http=q.http;
-            if(q.http!==200||!Array.isArray(q.data?.results)){report.errors.push({phase:'orders',http:q.http});return}
-            const data=q.data.results,validTotal=q.data.paging?.total;
-            if(!Number.isInteger(validTotal)||total!==null&&validTotal!==total){report.errors.push({phase:'pagination'});return}
-            total=validTotal;
-            for(const o of data){
-             if(id(o.seller?.id)!==seller||!/^[0-9]+$/.test(id(o.id))||seen.has(id(o.id))){report.errors.push({phase:'identity_or_duplicate'});return}
-             seen.add(id(o.id));
-             const ship=id(o.shipping?.id);
-             const current=o.status!=='cancelled'&&!o.fulfilled&&!['delivered','shipped'].includes(o.status);
-
-             
-             report.orders.push({id:id(o.id),pack_id:id(o.pack_id),date_created:o.date_created,status:o.status,fulfilled:o.fulfilled,payments:(o.payments||[]).map(p=>[p.status,p.transaction_amount_refunded]),tags:(o.tags||[]).filter(t=>typeof t==='string'),items:(o.order_items||[]).map(i=>({sku:i.item?.seller_sku||i.item?.seller_custom_field||'',product:i.item?.title||'',quantity:i.quantity}))});
-            }
-            offset+=data.length;
-            if(offset===total){report.coverage.complete=true;break}
-            if(!data.length||offset>total){report.errors.push({phase:'incomplete'});break}
-           }
-           report.coverage.scanned=seen.size;report.coverage.total=total;
-           if(!report.coverage.complete)return;
-          }
-          try { await main() } catch {report.errors.push({phase:"request"})}
-          const k=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',k,iv);
-          const wrap=publicEncrypt({key:pk,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},k);
-          const {gzipSync}=await import('node:zlib');
-          const b=Buffer.concat([wrap,iv,c.update(gzipSync(JSON.stringify(report))),c.final(),c.getAuthTag()]).toString('base64');
-          for(let i=0;i<b.length;i+=1500) console.log('SEALED'+i+' '+b.slice(i,i+1500));
-          JS
-            exit 0
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
