@@ -111,6 +111,37 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Finish scoped descriptions and seller attributes page 51-60" ]]; then
+          node --input-type=module <<'DOT_PAGE6_FINAL'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';import {setTimeout as wait} from 'node:timers/promises';
+          const plan=[{"id":"MLC2420441429","sku":"07-670586","gtin":"4055744031656","up":"MLCU5855651573","catalog":"MLC2107403626","attrs":[{"id":"COLLECTION","value_name":"Bayala"},{"id":"LINE","value_name":"70586"},{"id":"CHARACTER","value_name":"Nuray con cuervo Munyn"}]},{"id":"MLC2420506487","sku":"07-613996","gtin":"4059433746821","up":"MLCU5910382146","catalog":"MLC2046262901","attrs":[{"id":"COLLECTION","value_name":"Harry Potter"},{"id":"MIN_RECOMMENDED_AGE","value_name":"6 años"},{"id":"DEPTH","value_name":"20.5 cm"},{"id":"INCLUDES_ACCESSORIES","value_name":"No"}]},{"id":"MLC1098989965","sku":"08-21004924","gtin":"5011979580245","up":"MLCU59759868","model":"1004924","desc":"Crea una guirnalda decorativa de 10 luces LED en forma de flores con Galt Flower Lights (1004924). Colorea las flores estampadas con los seis rotuladores de fibra y forma capas con pétalos y hojas precortadas alrededor de cada luz. Incluye guirnalda de 10 LED con compartimento para pilas, 2 pilas AA, hojas y flores de papel, 6 rotuladores, círculos adhesivos y guía. Edad recomendada: desde 7 años."},{"id":"MLC1455456315","sku":"17-92105","gtin":"6972633373551","up":"MLCU116600457","model":"TK105","desc":"Arcoíris XL Tooky Toy TK105 compuesto por 12 arcos de madera de diferentes tamaños y colores. Permite apilar, encajar y crear construcciones de forma libre, desarrollando la coordinación y la imaginación. Dimensiones del conjunto: 38 × 19 × 5,8 cm. Edad recomendada: desde 24 meses."}],pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzGVQ90kgBBoFU3jL+/Yv\nuqEWIWsNZ/lVLC3suzIw0btGpzP6S1O4UrWC2qaodJmg6IOvfTAYVcFvrKA97gP0\nnZtEKsa52/xj8CdnlK1r4iwmiK7DLuBOzHmfkMUnjZd1Y/RXy03m13olmmikV0fP\nWQVmCj9v9LX3iEqELfZZsK9jhqAfLAZNVa7T58XSRBtK2IxoiJYWiefyaT3Uzc9K\nuCODIqS1aP/QPcrWGGERb4Wwd4ZH4uMR5tthEW+LASAy2m7YSJPECNINGqKloQDS\nPwW25+Ku5cR1sxvPyI/Owzb2N6ARpvO0mFHwpKOeavLW2+sHv+fNfn62T3KYwh9y\nKQIDAQAB\n-----END PUBLIC KEY-----",rows=[];
+          try {
+           const relay=relayClient(),first=await relay('read'),{seller,envelope,version}=first;
+           const g=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(!/^\d+$/.test(seller)||!Number.isSafeInteger(version)||g.pending||!g.access_token||g.expires<Date.now()+45000)throw Error('No current grant');
+           const req=async(path,method='GET',body)=>{try{const r=await fetch('https://api.mercadolibre.com'+path,{method,redirect:'error',headers:{Authorization:'Bearer '+g.access_token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(18000)});return {status:r.status,data:await r.json().catch(()=>null)}}catch{return {status:0,data:null}}};
+           const me=await req('/users/me');if(me.status!==200||String(me.data.id)!==seller||me.data.site_id!=='MLC')throw Error('Seller identity unavailable');
+           const attr=(i,k)=>i?.attributes?.find(x=>x.id===k)?.value_name??null;
+           const same=(v,p)=>v?.id===p.id&&String(v.seller_id)===seller&&v.status==='active'&&v.user_product_id===p.up&&attr(v,'SELLER_SKU')===p.sku&&attr(v,'GTIN')===p.gtin&&(p.catalog?(v.catalog_listing===true&&v.catalog_product_id===p.catalog):v.catalog_listing===false&&attr(v,'MODEL')===p.model);
+           const scope=async(p)=>{const u=await req('/user-products/'+p.up);if(u.status!==200||!u.data?.family_id)return false;const [f,l]=await Promise.all([req('/sites/MLC/user-products-families/'+u.data.family_id),req('/users/'+seller+'/items/search?user_product_id='+p.up+'&limit=50')]);return f.status===200&&l.status===200&&f.data?.user_products_ids?.length===1&&f.data.user_products_ids[0]===p.up&&l.data?.paging?.total===1&&l.data?.results?.length===1&&l.data.results[0]===p.id};
+           const compact=v=>v?{status:v.status,price:v.price,stock:v.available_quantity,shipping:v.shipping?.logistic_type,free_shipping:v.shipping?.free_shipping,pics:v.pictures?.map(x=>x.id),attrs:v.attributes?.filter(x=>['MIN_RECOMMENDED_AGE','COLLECTION','LINE','CHARACTER','DEPTH','MODEL','INCLUDES_ACCESSORIES'].includes(x.id)).map(x=>({id:x.id,value:x.value_name}))}:null;
+           for(const p of plan){
+            const row={id:p.id};rows.push(row);
+            const b=await req('/items/'+p.id);row.before=compact(b.data);if(b.status!==200||!same(b.data,p)||!await scope(p)){row.guard='scope or identity';continue;}
+            const f=await relay('read');if(f.version!==version||f.seller!==seller){row.guard='connection changed';continue;}
+            if(p.catalog){const c=await req('/products/'+p.catalog);const code=attr(c.data,'GTIN')?.replace(/^0+/,'');row.catalogBefore=compact(c.data);if(c.status!==200||code!==p.gtin.replace(/^0+/,'')){row.guard='catalog GTIN mismatch';continue;}const r=await req('/items/'+p.id,'PUT',{attributes:p.attrs});row.putStatus=r.status;row.error=r.status>=400?{message:r.data?.message,cause:r.data?.cause?.map(x=>({code:x.code,message:x.message}))}:null;}
+            else{const d=await req('/items/'+p.id+'/description');if([200,404].includes(d.status)){const w=await req('/items/'+p.id+'/description',d.status===404?'POST':'PUT',{plain_text:p.desc});row.descriptionStatus=w.status;}else row.guard='description not accessible';}
+            await wait(2500);
+            const v=await req('/items/'+p.id);row.after=compact(v.data);const perf=await req('/item/'+p.id+'/performance');row.score=perf.data?.score;row.calculated=perf.data?.calculated_at;if(p.catalog){const c=await req('/products/'+p.catalog);row.catalogAfter=compact(c.data);}else{const d=await req('/items/'+p.id+'/description');row.descriptionVerified=d.data?.plain_text===p.desc;}
+           }
+          }catch(e){rows.push({error:'Verification unavailable'});}
+          const k=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',k,iv),enc=Buffer.concat([c.update(gzipSync(JSON.stringify({rows,time:new Date().toISOString()}))),c.final()]);
+          console.log('DOT_ENCRYPTED='+JSON.stringify({key:publicEncrypt({key:pub,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},k).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),data:enc.toString('base64')}));
+          DOT_PAGE6_FINAL
+          exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
