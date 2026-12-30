@@ -111,6 +111,72 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Check linked gallery records D1" ]]; then
+            node --input-type=module <<'GALLERY_JS'
+          import {relayClient,cipher} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants,createHash} from 'node:crypto';
+          import {brotliCompressSync} from 'node:zlib';
+          import {execFileSync} from 'node:child_process';
+          import {setTimeout as sleep} from 'node:timers/promises';
+          const plan=[{"n":26,"id":"MLC4670574084","signature":"4c9a432128f9224bd273165d3ef44a63c7a5045829e5fa1eff17b082acaf3f03","assets":[]},{"n":34,"id":"MLC4670574088","signature":"05843e70a524a4c604e16280afcf687f8460b77bad898f0ebed1ed817799e1a3","assets":[]},{"n":51,"id":"MLC4682249234","signature":"fea7ed0332f01e52bdbc18b63ccbd47b02e699ff671828ca42de21f1239a5d40","assets":[]},{"n":59,"id":"MLC4510220230","signature":"1b9a9fa925cbb45185a965a09d79498996204806fd8767e8ca2e5cd1f97525f8","assets":[]},{"n":69,"id":"MLC4697397970","signature":"797c346e839db3d858bd2abe4aa5ee41623684f7a7c55e0102f9d472dc2dfde7","assets":[]},{"n":78,"id":"MLC1143010342","signature":"76371506291738acffb70eb9cf6db3074a31e09a53be5ee50fe9ed4a603168fb","assets":[]},{"n":93,"id":"MLC4682186264","signature":"3362596e5ea183eca7d051c036b862d33323e1cf5af5f500ae710c3421ca87df","assets":[]}];
+          const receiver="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA0JQ7iHHmluRjG9MOR07L\nmXeH6RUtr3AlV8s0pFWhmJ8cFyVf5etiS1J3TRYVacCDeq0NxYLCoTxsmqckJEeP\nc9BzpK2dHmEXXSabOXUAj7bukx+cT9GUQex7Rf8xZGGgTKMRzt2Uz4JDAyI9HXjW\nJU4DcOw8SBj8qbn2VVYo55lgimMXoER74rxT3f32tWu6KduD78Onk4tXvUI6tyOs\nysGnbBaALk/zvf0soyBZnlcI9N6FHAX+JgOOomlJQuKA3XGhFe0d8LlcI8h2NL39\nwKSjTJEH6gCmXPMg5NwEVWGlWW47pfA6Lxj2AdGp2Py3oGYJV7/chdWKSEwidasH\nX/zmYKeON1VjTVNkBTWZydyqSxGoB3PC5wvy+ULG6ZUMAm6O97zF0NYLA7yn5H9L\nAan/02Dy8VaW8Y9+z9YuQAZQyOjy9vagXytBNAHcqSvXf8vUAt7thE7ovL56Lhvt\nhaRRFeipluXPT3TmuwGdsKBHFqI1yy4zOOhP8cJf0e4JAgMBAAE=\n-----END PUBLIC KEY-----\n";
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const seal=(rows)=>{
+           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+           const enc=publicEncrypt({key:receiver,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key);
+           const bytes=brotliCompressSync(Buffer.from(JSON.stringify(rows)));
+           console.log('GALLERYRESULT_'+Buffer.concat([enc,iv,c.update(bytes),c.final(),c.getAuthTag()]).toString('base64'));
+          };
+          async function main(){
+           const {seller,envelope}=await relayClient()('read');
+           const auth=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(auth.pending||!auth.access_token||auth.expires<Date.now()+120000)throw Error();
+           const req=async(path,method='GET',body=undefined)=>{
+            const headers={Authorization:'Bearer '+auth.access_token};
+            if(method==='PUT'){headers['Content-Type']='application/json';body=JSON.stringify(body)}
+            if(!/^\/(moderations\/last_moderation\/MLC\d+-ITM|users\/me|items\/MLC\d+(?:\/description)?|products\/MLC\d+|user-products\/MLCU\d+|pictures\/items\/upload|user-product\/MLCU\d+\/performance)$/.test(path)) throw Error();
+            await sleep(240);
+            const res=await fetch('https://api.mercadolibre.com'+path,{method,body,headers,redirect:'error',signal:AbortSignal.timeout(30000)});
+            return [res.status,await res.json().catch(()=>({}))];
+           };
+           const [code,me]=await req('/users/me');
+           if(code!==200||String(me.id)!==String(seller)||me.site_id!=='MLC')throw Error();
+           const ids=i=>i.pictures.map(p=>p.id);
+           const attr=(i,k)=>i?.attributes?.find(x=>x.id===k)?.value_name||'';
+           const ok=(i,p)=>i?.id===p.id&&i.site_id==='MLC'&&String(i.seller_id)===String(seller)&&i.status==='active'&&i.available_quantity>0&&i.sold_quantity>0&&i.pictures?.length===1&&!i.variations?.length&&hash([p.id,attr(i,'SELLER_SKU'),attr(i,'GTIN'),i.user_product_id,ids(i)[0]].join('|'))===p.signature;
+           const reasons=o=>(o?.cause||[]).slice(0,4).map(c=>String(c.code).slice(0,90));
+          
+           for(const p of plan){
+             try{
+              const [c,i]=await req('/items/'+p.id)
+              if(c!==200||i.id!==p.id||String(i.seller_id)!==String(seller)){seal({check:p.n,c});continue}
+              let r={check:p.n,ok:ok(i,p),state:i.status,photos:ids(i),cat:i.catalog_listing,relation:i.item_relations,tags:i.tags,attr:i.attributes.filter(a=>['BRAND','COLOR','MODEL','LINE','GTIN','MPN','ALPHANUMERIC_MODEL'].includes(a.id)).map(a=>[a.id,a.value_name])}
+              if(i.catalog_product_id&&/^MLC\d+$/.test(i.catalog_product_id)){
+                const [st,t]=await req('/products/'+i.catalog_product_id);
+                r.catalog=[st,t.name,t.pictures?.map(x=>x.id),t.status,t.product_identifier]
+              }
+              if(/^MLCU\d+$/.test(i.user_product_id)){
+                const [st,t]=await req('/user-products/'+i.user_product_id);
+                r.up=[st,t.name,t.pictures?.map(x=>x.id),t.item_ids,t.status,t.tags]
+              }
+              const [sc,d]=await req('/items/'+p.id+'/description')
+              r.desc=d.plain_text?.slice(0,1800)
+              r.related=[];
+              for(const t of i.item_relations||[]){
+                if(!/^MLC\d+$/.test(t.id))continue
+                const [a,b]=await req('/items/'+t.id);
+                if(a===200&&String(b.seller_id)===String(seller)&&b.user_product_id===i.user_product_id)
+                  r.related.push([b.id,b.status,b.catalog_listing,ids(b),attr(b,'GTIN')===attr(i,'GTIN'),attr(b,'SELLER_SKU')===attr(i,'SELLER_SKU')])
+              }
+              seal(r)
+             }catch{seal({check:p.n,failed:true})}
+           }
+          }
+          try{await main()}catch{console.error('::error::Seller verification or gallery checks unavailable');process.exitCode=1}
+          
+          GALLERY_JS
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
