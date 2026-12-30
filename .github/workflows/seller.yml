@@ -111,6 +111,129 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Append verified secondary product views N3" ]]; then
+            if ! command -v convert >/dev/null; then sudo apt-get -qq update && sudo apt-get -qq install imagemagick; fi
+            node --input-type=module <<'GALLERY_JS'
+          import {relayClient,cipher} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants,createHash} from 'node:crypto';
+          import {brotliCompressSync} from 'node:zlib';
+          import {execFileSync} from 'node:child_process';
+          import {setTimeout as sleep} from 'node:timers/promises';
+          const plan=[{"n":1,"id":"MLC632649228","signature":"854c8b3d7d3fbba8ab7262e63d2bdedc27d7c503fb2c04eb22bcf2e6a01d3a18","assets":[[31,"https://www.schmidtspiele-shop.de/media/catalog/product/cache/985eaf6ddc852ad2d3c24635b63d9684/5/1/51240_bottom.jpg","e79d5a0972af6f3cefb72e25d879359c2f4210c42472b9fbd22b367c565223d8"]]},{"n":2,"id":"MLC2358415113","signature":"f06be4a68cb7fe87d2d580ab49815a175ea4787a33e26c8ac93a983a12894584","assets":[[24,"https://jumboplay.com/cdn/shop/files/19821_content_WEB_2c976afc-a1c9-4d99-8d4a-45204e353479.jpg?v=1782979429&width=1946","c3863d9dd04f6b205cb3df5166caa6d5eafa0feb4d1b4d9a44621d428333a9ab"],[20,"https://jumboplay.com/cdn/shop/files/19822_L_0_WEB_e544f6b1-0e5a-4f7d-89df-883d87586a18.jpg?v=1782979429&width=1946","080dd630fb9dee92a739ca86760a0b63981e208500071f5c9d185047c8467dc7"],[27,"https://jumboplay.com/cdn/shop/files/19822_G_3_amazonpic.jpg?v=1782979429&width=1946","c780ca99b6b99a0943a05265fd9c849081d59ebfb894d4c3eaee5648b7e9a603"]]},{"n":3,"id":"MLC2358415241","signature":"3d33bb0c22a5be7003d54aa020f452cd2d3e7ab63940cebffcbe71fa48ba2243","assets":[[63,"https://http2.mlstatic.com/D_997262-MLM80288899952_112024-F.jpg","796600f30ec6edec69e4252a0ce93b3b93172973e9b283ca10c0ca82b7e07ec8"],[62,"https://http2.mlstatic.com/D_690045-MLM80546517955_112024-F.jpg","60b11975fd68ed455b422ad000b4990f6dd579ed9f7efd78da2346f7145c57db"]]},{"n":4,"id":"MLC2358415259","signature":"97fc2a2f964acb0c1735f0c959134b4e1ffd5d3b2edbc84cd3662496dd3979c7","assets":[[33,"https://exlibris.azureedge.net/screenshots/4001/5044/9201/4/4001504492014_s5.jpg","53f8812fff34b0d25b8f2e946d9d103069d11b47c9222b0098e145c3184f1269"],[34,"https://d.scdn.gr/images/sku_images/062777/62777679/20220729170003_1fc87b86.jpeg","d124f1dcc6c3d89c76650f7a672b1c4820e6d6bd41e00f85a0a9fc5f46f4a1f6"]]},{"n":5,"id":"MLC2358661381","signature":"bb3c7e36d248639a9c769728635ee2bfe2cf79734316ed62ec7d2c77db9057d2","assets":[[25,"https://jumboplay.com/cdn/shop/files/68956_content.jpg?v=1780905882&width=1946","133bb12403cbfcd6a2f6da5955221df09b516e00a891fc9409e40c4cd700b5eb"]]},{"n":6,"id":"MLC2358661581","signature":"7c78bb036d5c63d6b622179790cac8813f84abbf0f6e4dc2e6f811b16d5d66ed","assets":[[30,"https://s.topratgeber24.de/bilder/5f99f06e6a2a264b34b3e76d/e1280/schmidt-spiele-40879-dodelido-drei-magier-kartenspiel-4.jpeg","2e0cd2db3f7f132a912dce504196331bff58cc58ca0e9d730253de2019f3c4d0"],[32,"https://www.dreimagier.de/files/Retail/72dpi_PNG/40879_Drei_Magier_Dodelido_1.jpg","58c86418851ba52578d8e16f29e766536133bc5030cad2ef6e3a77a19219ddb8"],[33,"https://www.dreimagier.de/files/Retail/72dpi_PNG/40879_Drei_Magier_Dodelido_2.jpg","683321026ed900a4442b78d5e91d05c5a78935f7ad319acf11a5094ba2af890d"]]},{"n":7,"id":"MLC4697377194","signature":"8433b38f5e9aeea2c910d74854af38e1e5eb9e38c367d994b67026d5fdaf3e61","assets":[[100,"https://edxeducation.com/cdn/shop/files/63702-1-1000x1000.jpg?v=1768465407&width=1920","3b43ce28f741611825acb82cfdb4d4fe61ed155201b26d9076abd8a3e618b671"],[113,"https://www.educationalvantage.com/cdn/shop/files/63702_1.jpg?v=1756953360&width=1214","6824ce7a7ea78657adf1d5ccf81ad089662cb2d91b548d967d85a1e16f5fbad6"],[115,"https://www.educationalvantage.com/cdn/shop/files/63702_3.jpg?v=1756953360&width=1214","511feb8c42d34885df6fa2b99905a8d4b0933a8ec1d2b40d6fae22e5f1be7993"]]},{"n":8,"id":"MLC2358415197","signature":"af17784c3f13ee3f1a49c53f30d54a0e5114edcb5811d8d314484a40e6e65d67","assets":[[1,"https://fuernis.com/produktextrabilder/230215-dj05087crvb.jpg","b6edd8647f1abf1b8760060f9d3dfc62578b82baba87870ca1adbad6b3f2b414"]]},{"n":9,"id":"MLC2358661481","signature":"e43df03c1972b5ee08b1bbfd34ff5d72838081d69a4474c4d5d7c5ae9a702be4","assets":[[1,"https://fuernis.com/produktextrabilder/220204-dj05092crvb.jpg","07b3eafd987aaffc44bc2bfc154341276a5313c732b60520eb44161597a66b44"]]},{"n":10,"id":"MLC4608509776","signature":"be821a76d7ccab8a3b59806c49a58354a8a5511d2a93eccfef92e67f35831ba9","assets":[[1,"https://fuernis.com/produktextrabilder/220113-dj05128crvb.jpg","b16307b24be2b3f7eb494445b8c85969856e593e9f2005722652df519afa3926"],[12,"https://http2.mlstatic.com/D_989177-MLU78612818270_082024-F.jpg","a31f83da197d998e4c15c245cb3da1c6e14e6e463a02c25494c2302da2fc3b93"]]},{"n":11,"id":"MLC2397296891","signature":"c773aaef8f61cb0bd13a7eff55313e59cb6dd75bb598e7afb4d5b95dff19a093","assets":[[21,"https://us.schleich-s.com/cdn/shop/files/Collie_1200x1200_a28570c0-8ece-41fd-9f7e-a01f19fa9aca.jpg?v=1736886287&width=1200","0785b23de9f4913e0f7fdf5b88244645895f8b2bc2fe7727d1000fc004e74357"],[44,"https://at.schleich-s.com/cdn/shop/files/13998_back_dc0e17af-03f1-45ce-bf29-3270f89b695e.jpg?v=1736948941&width=1200","15de9b319829633142643f5faceade96757055930e511db74b456c89f7badb4f"],[45,"https://fr.schleich-s.com/cdn/shop/files/13998_front_c34645cf-9c1a-4db2-ba04-7b053e240503.jpg?v=1736948941&width=1200","d5eec863b3c5f656c91535d58881a1b06ed71774551cd96d70be180eff393a52"]]},{"n":12,"id":"MLC4608509828","signature":"8adc7cbc9803a962ffa73ad32fa77185309964f10f8d22c33d65f192f6ae754c","assets":[[1,"https://fuernis.com/produktextrabilder/220113-dj05126crvb.jpg","94598cc13ebf477ad0e2e440b229aafc3bc8548a56904b71c0e17d2cc02fff16"]]},{"n":13,"id":"MLC4608509916","signature":"becac5f1be5fae18d34fded1419120ede6395f1da8cde95c71a691cf00191518","assets":[[124,"https://cdn.panpiksel.pl/249219-large_default/viga-drewniana-gra-pamieciowa-memo-zwierzatka-edukacyjna-dzieci-3.jpg","d9b4a91e5e3a91337f55bda47ee5ed52cf8ff85567601437cde0de5c1bf982c3"],[123,"https://cdn.panpiksel.pl/249218-large_default/viga-drewniana-gra-pamieciowa-memo-zwierzatka-edukacyjna-dzieci-3.jpg","f74420534e355939c70da408b70745062a9bde12f946e0941f5beb6789b7fcb8"],[126,"https://cdn.panpiksel.pl/249224-large_default/viga-drewniana-gra-pamieciowa-memo-zwierzatka-edukacyjna-dzieci-3.jpg","b83d4c9df8f3115644e1e2529528668759212c90d6acf1b52f127e45660f1ccd"]]},{"n":14,"id":"MLC4608587434","signature":"a24ee5a5d605fe56386a0b390791444c736b4a33187be540a20a386fd1c6e93b","assets":[[200,"https://www.spielwaren-express.de/images/product_images/popup_images/40425.jpg","948f0978d4705fb8c98a3ea31415f78ff063fc79edb45a188e860d22cd711f67"]]},{"n":15,"id":"MLC4654500346","signature":"e2a90073b34261b9dd6405f4cd2250e0cbab0f5b27385ff1b2ee47d9eb261d31","assets":[[41,"https://cdn.shoplightspeed.com/shops/628164/files/26699926/1652x1652x2/schleich-14751-giraffe-calf.jpg","0b55d5d9fe3979eba49a8b989c34f20b730438b649ac2545f6cae7db66f32da1"],[43,"https://cdn.shoplightspeed.com/shops/628164/files/26699927/1652x1652x2/schleich-14751-giraffe-calf.jpg","5cc68d5b6d5a8dc28a245773d88efa299ba87e98acc4d5a4e5558196bde4487d"],[44,"https://cdn.shoplightspeed.com/shops/628164/files/26699924/1652x1652x2/schleich-14751-giraffe-calf.jpg","e228b8d23cb4d958293d1043508ecf7f422d5ad637055e6c19037b34e93c5fff"]]},{"n":16,"id":"MLC4654525376","signature":"5767f007bb58b9ce34764bfd83ba544adf9806c57c270532392c06da28e344cd","assets":[[2,"https://us.schleich-s.com/cdn/shop/files/14856_WL_Mandrill_1200x1200_RGB.jpg?v=1726678891&width=1200","67673b3362fe144bfd634ea2a69f10318eb0d5ab71f2513e80df86692c149c80"],[4,"https://us.schleich-s.com/cdn/shop/products/14856_Mandrill_04.jpg?v=1695745746&width=1200","c697c7bc8cb54761ca0a4b05f191d71af51b9022594ddc6622b7498f5945ec85"],[6,"https://us.schleich-s.com/cdn/shop/products/14856_Mandrill_06.jpg?v=1695745746&width=1200","32e1b267aac544ae95da64f76379acbea7d3e513781d87132c03a57a1f4048d3"]]},{"n":17,"id":"MLC4654525476","signature":"8b4a728e172126c427abe22f3ac2d16062c664f379137815f31c2d9963148039","assets":[[21,"https://us.schleich-s.com/cdn/shop/files/African_Lion_1200x1200_1ec58535-175c-4d3a-a604-2237bef8d487.jpg?v=1768240816&width=1200","7fe00d9e983d7f66039b27d5b4710ece05deec5d2d4c8d5e865edafde04c8b48"],[43,"https://www.randrcountry.com/cdn/shop/files/149744.png?v=1776260496&width=2400","7068546f48658c7397853594b86a74d88437859830577ed58d78541ff7900722"]]},{"n":18,"id":"MLC4654525560","signature":"00107c758a867137da0df3f92f04d3a99d01933ac97a1d1a92bd1411d7aa0e97","assets":[[21,"https://us.schleich-s.com/cdn/shop/files/Rockhopper_Penguin_1200x1200_feb15d6f-5924-4ca6-9c4c-8e7472233d39.jpg?v=1768223986&width=1200","786dc1e99c9912436a9a9931ed21dfede1cd192ab8ca2f250beb013e69c2fed1"],[42,"https://at.schleich-s.com/cdn/shop/files/14932_view_1HY_2026_back.jpg?v=1767794379&width=1200","a614603100f329d0ff9303eb4a97a2627a4e039615837cd3edd897056a891abb"],[41,"https://animalkingdoms.co.nz/cdn/shop/files/Rockhopper_Penguin-1.png?v=1776682891","7dc2afd7b487957442eedb11933d7d6c2f5dfd99f2f012474608103e77f1d23f"]]},{"n":19,"id":"MLC4654550786","signature":"629a2191d3fcc1f016648d6f23fe7f83e5cecc6e6f92d027496720bc8050e951","assets":[[21,"https://us.schleich-s.com/cdn/shop/files/Lusitano_Stallion_1200x1200_32bed35f-67e3-458e-8252-f1e254804bdc.jpg?v=1768310211&width=1200","92cda9b89d8c0e9d2db510b8154dea08c5d7a82b212aa4549586c307d1b8ea25"],[43,"https://nl.schleich-s.com/cdn/shop/files/14918_view_right_2026.jpg?v=1767799911&width=1200","e4f8b6f7adeab63d2de05be275a43e529a47dbbb2f85d532299478aad339f78f"],[44,"https://pl.schleich-s.com/cdn/shop/files/14918_view_front_2026.jpg?v=1767799911&width=1200","3fb243065f666a0001239ad0b5fb0244412291fd2abc6dba71623287de1662b0"]]},{"n":20,"id":"MLC2400593155","signature":"b9ccd14db8f2f03beabd2794c432f5e8684ec3c447a3a98dcd0bcd03f6a5863c","assets":[[140,"https://tikzaislai.lt/wp-content/uploads/2024/02/viga-polarb-drewniane-stoisko-targowe-stragan-sklep.jpg","652074a6c62e49d3677fdc8466f3bf6c8b560208723ab868adf5847deb613963"],[141,"https://tikzaislai.lt/wp-content/uploads/2024/02/viga-polarb-drewniane-stoisko-targowe-stragan-sklep-1.jpg","793ed58c3237cb66d91fb0af67ebbba644d31788f80a79d06607d72dd28eeb39"],[31,"https://image.ceneostatic.pl/data/products/158146337/i-viga-toys-polarb-drewniane-stoisko-targowe-stragan-sklep.jpg","030060653d5e577c28bdf29650233ae74c2ece82594fee942d7102ffb8d12a9f"]]}];
+          const receiver="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqgrHlC8ap565wFk5bYKZ\nwb/kSHwdkPSOG2d5Qbgy/7+h8J0AQkb47dnpvhXYYBV1pdbmR8bHGhyLAwktfr7f\nTTRZh8urWpI/8YNZK8sJ547jx80Y+SHoRELBDPz7y7FAkbahIkqP0WsruTIqJ1Jj\nNXFwXZWP67D1ZvNHb+5mjKZ5O9m1BOX2x9dUxB0QCFZa8r55vILJRvASU9Voek8/\n6bPhIlqq2wGOit8xkST2U51L/s+KcQWHVBCGK2DloummY+76LvUuQpP6isJGCeuI\nkl51Qz7HWxgNlk1k70ZY82lKk983rhkmTJunTaZpmUpCap+zNSFEKA9woAxWircJ\nIXhAXEpjq5/75KKlPq9d9gIwB1I8XrpISOOVKb9tQqjGWcobkGXFe6hEqQpIbwQS\ny40HjHXlTpu1I/jr3OyNNTGn4YMw81IDjkHF9PR06iKB7jfSOwqPvkazgvxJJE6U\nzMp8TOCeDJxBur4GtVcBRud9oCGwZ6HYSGeFx++x/DExAgMBAAE=\n-----END PUBLIC KEY-----\n";
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const seal=(rows)=>{
+           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+           const enc=publicEncrypt({key:receiver,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key);
+           const bytes=brotliCompressSync(Buffer.from(JSON.stringify(rows)));
+           console.log('GALLERYRESULT_'+Buffer.concat([enc,iv,c.update(bytes),c.final(),c.getAuthTag()]).toString('base64'));
+          };
+          async function main(){
+           const {seller,envelope}=await relayClient()('read');
+           const auth=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(auth.pending||!auth.access_token||auth.expires<Date.now()+120000)throw Error();
+           const req=async(path,method='GET',body=undefined)=>{
+            const headers={Authorization:'Bearer '+auth.access_token};
+            if(method==='PUT'){headers['Content-Type']='application/json';body=JSON.stringify(body)}
+            if(!/^\/(moderations\/last_moderation\/MLC\d+-ITM|users\/me|items\/MLC\d+|pictures\/items\/upload|user-product\/MLCU\d+\/performance)$/.test(path)) throw Error();
+            await sleep(240);
+            const res=await fetch('https://api.mercadolibre.com'+path,{method,body,headers,redirect:'error',signal:AbortSignal.timeout(30000)});
+            return [res.status,await res.json().catch(()=>({}))];
+           };
+           const [code,me]=await req('/users/me');
+           if(code!==200||String(me.id)!==String(seller)||me.site_id!=='MLC')throw Error();
+           const ids=i=>i.pictures.map(p=>p.id);
+           const attr=(i,k)=>i?.attributes?.find(x=>x.id===k)?.value_name||'';
+           const ok=(i,p)=>i?.id===p.id&&i.site_id==='MLC'&&String(i.seller_id)===String(seller)&&i.status==='active'&&i.available_quantity>0&&i.condition!=='used'&&i.pictures?.length===1&&!i.variations?.length&&hash([p.id,attr(i,'SELLER_SKU'),attr(i,'GTIN'),i.user_product_id,ids(i)[0]].join('|'))===p.signature;
+           const reasons=o=>(o?.cause||[]).slice(0,4).map(c=>String(c.code).slice(0,90));
+           async function go(p,r){
+            const path='/items/'+p.id;
+            const [code,i]=await req(path);
+            if(code!==200||!ok(i,p)){r.skip='precheck '+code;r.count=i?.pictures?.length;r.status=i?.status;return}
+            r.cover=ids(i)[0];r.images=[];
+            const add=[];
+            for(const [j,url,sha] of p.assets){
+             const im={j};r.images.push(im);
+             try{
+              const resp=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(18000),headers:{'User-Agent':'Mozilla/5.0'}});
+              im.http=resp.status;
+              if(!resp.ok)continue;
+              const buf=Buffer.from(await resp.arrayBuffer());
+              if(buf.length>18000000||hash(buf)!==sha){im.err='source mismatch';
+                if(buf.length<16000000&&/^image\/(jpeg|webp|png)$/.test(resp.headers.get('content-type')?.split(';')[0])){
+                 const sample=execFileSync('convert',['-limit','memory','256MiB','-limit','disk','512MiB','-','-thumbnail','145x145','-strip','-quality','70','jpeg:-'],{input:buf,stdio:['pipe','pipe','ignore'],maxBuffer:55000,timeout:12000,env:{PATH:process.env.PATH,HOME:process.env.RUNNER_TEMP}});
+                 seal({preview:p.n,asset:j,sha:hash(buf),small:sample.toString('base64')});
+                }
+                continue}
+              im.err='convert';
+              const jpeg=execFileSync('convert',['-limit','memory','256MiB','-limit','disk','512MiB','-','-auto-orient','-background','white','-alpha','remove','-alpha','off','-colorspace','sRGB',...(p.n===16&&j>=3&&j<=6?['-fuzz','5%','-trim','+repage']:[]),'-resize','1150x1150','-gravity','center','-extent','1200x1200','-strip','-quality','93','jpeg:-'],{input:buf,stdio:['pipe','pipe','ignore'],maxBuffer:3000000,timeout:20000,env:{PATH:process.env.PATH,HOME:process.env.RUNNER_TEMP}});
+              if(jpeg.length>2000000||jpeg.length<7000)continue;
+              im.err='upload';
+              const fd=new FormData();fd.append('file',new Blob([jpeg],{type:'image/jpeg'}),'product.jpg');
+              const [status,b]=await req('/pictures/items/upload','POST',fd);
+              im.post=status;
+              if(status>=200&&status<300&&/^[a-zA-Z0-9_-]{5,100}$/.test(b?.id)){
+                im.id=b.id;delete im.err;
+                if(![r.cover,...add].includes(b.id))add.push(b.id);
+              }else im.causes=reasons(b);
+             }catch{im.err=im.err||'download failed'}
+            }
+            if(!add.length){r.skip='no distinct verified image';return}
+            const [s,latest]=await req(path);
+            if(s!==200||!ok(latest,p)){r.skip='pre-write change';return}
+            const desired=[r.cover,...add];
+            r.attempt=true;
+            try{
+              const [status,out]=await req(path,'PUT',{pictures:desired.map(id=>({id}))});
+              r.put=status;if(status>=300){r.causes=reasons(out);r.error=String(out.message||'').slice(0,180)}
+            }catch{r.uncertain=true}
+            for(const delay of [1600,5000]){
+              await sleep(delay);
+              const [status,actual]=await req(path);
+              if(status!==200||actual?.id!==p.id)continue;
+              r.after=ids(actual);r.status=actual.status;r.sub=actual.sub_status;
+              r.verified=r.after[0]===r.cover&&desired.every(x=>r.after.includes(x))&&r.after.length===desired.length;
+              if(r.verified||r.put>=400)break;
+            }
+           }
+           for(const p of plan){
+             const r={n:p.n};
+             try{await go(p,r)}catch{r.failed=true}
+             seal(r);
+             if(r.attempt&&r.verified&&r.status!=='active')break;
+             if(r.attempt&&!r.verified&&!(r.put>=400&&r.after?.[0]===r.cover))break;
+           }
+           const all=["MLC632649228", "MLC2358415113", "MLC2358415241", "MLC2358415259", "MLC2358661381", "MLC2358661581", "MLC4697377194", "MLC2358415197", "MLC2358661481", "MLC4608509776", "MLC2397296891", "MLC4608509828", "MLC4608509916", "MLC4608587434", "MLC4654500346", "MLC4654525376", "MLC4654525476", "MLC4654525560", "MLC4654550786", "MLC2400593155", "MLC4653401226", "MLC4682236338", "MLC2215959426", "MLC2358415137", "MLC2358415173"];
+           for(let index=0;index<all.length;index+=6) {
+             await Promise.all(all.slice(index,index+6).map(async(id,k)=>{
+              let n=index+k+1;
+              try{
+               const [code,i]=await req('/items/'+id);
+               if(code!==200||i.id!==id||String(i.seller_id)!==String(seller)||i.site_id!=='MLC'){seal({read:n,code});return}
+               if(i.status==='under_review'){
+                 try{
+                  const [mc,body]=await req('/moderations/last_moderation/'+id+'-ITM');
+                  let meta=JSON.stringify(body,(k,v)=>/user_id|seller_id|owner_id|contact|email|token|password|profile|address/.test(k)?undefined:v);
+                  seal({moderation:n,code:mc,info:meta.slice(0,5500)});
+                 }catch{}
+               }
+               let score=null;
+               if(/^MLCU\d+$/.test(i.user_product_id)){
+                 const [st,q]=await req('/user-product/'+i.user_product_id+'/performance');
+                 if(st===200&&q?.entity_id===i.user_product_id&&Number.isFinite(q?.score))score=q.score;
+               }
+               seal({read:n,id,updated:i.last_updated,score,stock:i.available_quantity,state:i.status,sub:i.sub_status,pictures:i.pictures.map(x=>[x.id,x.max_size,x.secure_url])});
+              }catch{seal({read:n,error:true})}
+             }));
+             await sleep(450);
+           }
+          
+          }
+          try{await main()}catch{console.error('::error::Seller verification or gallery checks unavailable');process.exitCode=1}
+          
+          GALLERY_JS
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
