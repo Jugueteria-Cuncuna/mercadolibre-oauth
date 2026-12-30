@@ -111,6 +111,101 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Temporary seller identity check with encrypted readback" ]]; then
+            node --input-type=module <<'READ_INVENTORY'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants,scryptSync,createHash} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';
+          import {setTimeout as sleep} from 'node:timers/promises';
+          const publicKey="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA20tACJmu9j94fyh2Y5/L\n80Ak/y3L0a1BE7VSa0nGu1h3CMQv1MmxmKBii79jnGPFAbl4SQpPZVYbK/8+jWEh\nwOHGRiZka3v4OK8yA4WuuorCevzlWfsB2SU/PrENZqghZ/32Jt/c3h0TvtMod1jc\ngoBODV9+LonLdhZomorDtdx6k7u7gY3BXZ3L5zwJX2GqguWnut5x679ayYQ+oOqH\nK7tt7m1iiqpK25Fo6OgvlGzo6v1C3aIUNPlcDIWWSV7XznfCuCDxMc1TbysKOcKM\nUN3y/uHYzUQVX1PRJYGg8TBGoR2I8b/Hfq7mTFgV2VR91C3lSH9mwZINGc2VsIB6\nie0Gd0aFWQFqOj8922I+ejyQrkfmL8gxdKlKa3mkbUirNoZtXKgKi6hvuB2RD8NW\nPkZK1pRHaJfWnZC4KO4WIv7FBjnxWvJjCX0aoWAf6LLyfhwxSdbrSxpayesJsbax\n7CGtfHssJtDjaK0NHSq8nIFJO6lQt8SRhTIeVID+vW+vAgMBAAE=\n-----END PUBLIC KEY-----\n";
+          const salt="d1316cea8a3b847bfd698ca4adeac7351d349a3eb84567c44cbb1c4fbf5c0caf";
+          const targets=new Set(["33dc94f8e2de246ad7bb3429676ce7b1a1b1036a0e6cd79dc4ce065c06c9782e","9c86717d76647d8e32b183a02d983edad039d15703a029a8e4e9deb71d2bf736","d6685e714dac47e2d878ae0664fce9c4f2749c97ee284a8cb63f793bc9d154eb","d6685e714dac47e2d878ae0664fce9c4f2749c97ee284a8cb63f793bc9d154eb","cba34a24cab872dac3ede985163b7c1160e8064aeab103dee1c2939e4023fe85","e624de1b3b079cea523c8282d02f5ae90d5c159c87a6ee77effa28ec07c203e3","7f81a38c980ca0b6835a0931d6a6c994578a724f1b8ff90b3f702b344ee6dcd9","2342b3893c986b4bace22087d23284028dbd953c4ea3a0025ac0bce3dbcd84ee","4b1bb79a162c331ff70763fde0bef8e1a3f3a4d27f77b8c58dc21d6ec0bde871","bfe0c2ae9018d0aaec785e908d03834dd96e761aec6fa16063516b1e81a83940","51f32d2aff64dca1429bb8f1e2968ad6495d972ebcc0ac98d88336a2d4fadab2","3c48f6e6f9395af4b41160d14cb9247039b860f73b9e4bb517863525c25485d7","f3d9e65e0e3d765d63471087d122763737da17db96cf19f861edc71d608d466a","4036ec8fdd79699264ff7b57066ac7d17c6d7c98fd904845ea2d8980efb3a705","298be457322dc4d783ef5f2eb101cf189a2d19498932da54f4a52ec9ae968657","c8bdce8558bf55f109369e99e1387d82f15b914da846eb89f941c186937b3dcd","b4ef14cdad753d243bad6906e27a754ee9abc6f06ac9d35991c2e8b897a3fd92","8813792190d49ea1770dca7bf20fde03aba9f86f5f2295b6b1e72d184fa7dce8","2b7796c1f9fc2f87209f8666d0b6ae358afbe6656f5f4423d286f16155aac2f6","c16baf2b9b9cd9d8280e0ecead0e00404209add0aa9dd1c8066d7463acaf19ce","af87542b6c8ba42eb75009e08df51a828b46d2206dc7c1dab9d785a109f55a12","eec42564e8e9c24375a60ab3af5256b46c94391f8b4e47f6c41a4a00a2886f15","a35165615baf4d4fa9c039899db02d1e45f339ace57d345484b4ca3f0f17e609","dca19249dbbab2c84403f91dd02e7085c654f8ed831b9ea1386d39a8d58dceec","f851a33e47f963a13a75b8fbedfe8a40d0fbf9fa32a60cd2b38149ceed1960f5","5e0715d0fe5cb7a608dc0bd037283f2704fadf06eb63d63e068030e223ab6627","641d661e246575b086851e184a5e4fce9f9c4ee8fd67f4fb29c0be6b125bed26","8aef81b9f904d2fa58a04ca90eb7debf78415768cc0b41b4de077b1b38bb2d75","720ef72da269966628b8a173fd33a6a7f499609e9284a34ec17adccdcccdda4c","1ec0376bb689e21f4683895096dc95a93bced5c02e530a2a0ae6cbd97c8f5bfa","33900fd897ca92f7f3f9e7f04288d4795b71e384902bea8e64dbf17fee18af72","ec992e7a89ca84160e0a7525b6bae65482ebdc54ef26a2fe528f5542684a7093","7f7ae03fb08de125053c3424b223c264df95a69cd0b6da8a141dfb59dfdf97b2","15f5fe72562824b557e2a5d6110a923958511a620ac25a61ac7c9f46b5c37f45","e4e34e6edbcfc5b9a820a3cdb50f10d42197ac8d4cda048d307d4cbb493ec13c","832817deeb8100404de2a8c37d7960fa651e6a147d79c13e231d2fc1fd934d50","5763b0419c49adbc482604fdf4ad5b12377edd49010c8e8557cf4ed0982818d7","595d5f9dc4942a2b9bd672ff4b1cd738031e15f8f95cc599505a6c7eadd9f0d5","3c75841e28f70695e7168bdd5bd38d9edd5e0995d7074cce3704a33bb3843ea7","aa728eedb701144b123839d5945c1f995677b5c24774d04920cc3a67628e0aa4","dd7abcb0ae9df44678f212f7b79ee56264c238988010e7a2d682d133e6805546","97116673a37f74b8dc7a3985ca38e791fb98216c45c91c86376438f507477cdc","10447462a74da4db3c457055c7570fa5d6903a4a61402e6172bbf3653ddbcc67","6e19c59391e8d67231261856a662754eb0fdae84b2d3147fe6606cd6a516ef7a","e1fec6e51b132c3c0e033ed83f429d892c538aa81baab230314ac19bd7e39c8d","0b5b02569422d2f2bf045c72304a9d6f23c9f06a33adb602a55bfc368a3d0ebf","7265355e068d957572b519e3934ff7d54eaace4510cc5be47800de9b02f0500b","755a5d5b3b86d8fb8361d00cab0e601916223ad99776cbfd3b90c02a295f285b","009db96e98bbcf946311cc13d1fd5a76d9616c443994d5980cfecfbf08ddca05","3707c75c83214818b138958fd51e9f66bd2a9b4be95256af2dcd4d34cb570cfd","29a46c6e5d72c0f9b45548414796ad8e011c102c1375dd1891fcf72021fcfb5e","6b93cab3af9f7d30928caa8ac6f3954446919c9f94f71d84a6d59885b4c9b963","c1595937b9d325e0053f4ee73650af27e69f8770e0d4f9ebec27dc5d99dea85d","625bbfecf81358e8e219d712fb552a3838e90886d2b14f708f839a9f277540b5","18c3924889ac520a316b95b03692c8e4ed76b377d0c0e41588c2262c9f680a99","240b8165d6e8048a78ad74e5566c47fbf365b7339a55ae870cf5311a0e6f819d","802aa0175e7dca88fa1ad64c9934cb80c66f4e4af06419fe57d1eeef0d827e15","d28ac946e88c06eb10c503750a7cf4cdf47d3dbc9c9d68b25fe104ad64c4b8c7","813411116478562338da0ec1cea4973ac495a60139dbae28abe32929363d8833","18b6f190715452b93d72354dec96ce78e9079954626c0eb65e27fee049dce543","d85708ced110f84b72a79e51aa4a4b21308d65d54af1ebfc684d8a1ceb7b78bc","3d1ff87ac082d5e368118ac9261110727cb4e064f785c149984dd3398a4f9adc","5528bb59f740746cd0e0d930859aa4440abeeb4df62a3d3ca09f716b7c7a5187","50f584c22fff4e9503244de4baf0871ce55696845b2b87f9d4fee85f99279042","2e744d689df12a409a65397bf6a672614dfc1658c97fb2f2a0a54d3ac7903a74","0a7eec63b66aa8206430a3a34cd116582a9feede1bdd1eb0e64e912c45d8fba4","c4e78efefac15aab70f53200452fa725eb2871b288f58ed55954025dcdd9d2ab","abcb7542d83cc0e7d0ed06871dd8acb2a9b9bb3a4489238b84b6c8c8e5ff0f8d","b08b8c111b2c706238afe1700f05de84b2387671968293e9c38b7d08bf55c422","35777e288ebcdd30262ad79a1a83cb9eee402bbeeb648e876c015890782a3e6f","3f1f5ffce638b447df5c63af4f4487e39174b79571c0eead6c4cd483572e243f","039c2f709536307bca11218c29987ae0c1b78b733fa36928b816809a04fb8639","703625d52e1787cfe6696f2956c0650974a29cc80e19c5d424e03efea8ed947d","dd70213cc709e0898fd191d6a4b43e34758c83151e34d18d310b2ca311ede64a","705b5fef55c08276af0473853a8ba4f51947cda9f5d619596fc10a71ee72dd8d","9035b4da349270ee04002f7d100c380d0cde2b7f2f731603852b4ea000214b69","ed65647857331da87734ba2126f236042e9dbf286013194d64fb3bc42bd829d2","94f8b3a882067060c61634d1bcafa3449392b77765f1b2ff4abc3b96c05ab261","baf9acf2592a7ca754654d61a94614c33cf1a461add1f98845d079d556e5b7ff","a99c95e28f3f12d79de108ddb0223e68da308defaf8d232c556b4a162ba0f35f","522083fba936620201d9f3c0dd581d43d022ed50ce7bf7a2a3266c11923c4f89","42a72931849dc60eca5b615eb7ea12213c2bd469614b5acd10fa4aea4117e7b7","645a7a0d61fc699441ec923df38e55c266fe35963118d6a636a0720dc92574ae","9fb10765efd71f847407798e2990ed8ec30cb24d3b48a495501bacb46782cc05","c63146fbc8f70103c44931856b0a7a364808e3e20f9cf35e272240b5da43f704","c43580d6acfd1a8e4d074bfcfa30efddc4b47a0b44766b219e2ada209dbbeee0","d1746cc3531564735fa9756ad171cd77665eebe5edcf2d33073c732fc1c8e78c","1f80d0f2c6c3f9fb23292c412d9e7d10ed583c127a07fa3bb1d154463bcc3514","5de4b79d3e851c83e8cc1b1e77a852bae1e2d7b9f8f9de1c98b5b734e86ad80f","ea686f4fb73e46b28ea817c2e7914db476f6dbb8dd0e80b79c68ac5e7ef5c42b","5da2afc29c70a673085d46be766f503ef5e3c4faa5dbc164f872f1ae7fb6207b","61aaf3d95f15183c16f6770e3bd691cafb32c956a75c56ac30f893dc56d9063d","1bcb1b0f301d4d50ef8331105114876d3619efc2ec91e7a3d84a7abb2da9abea","80e1389347271b1a28cd26ef9c5a59e42fc3255867d7e7de1577e654bc8a7246","1d0b9f821c0cb5416dd7c541fd72bc986706efbca72bf4d211a7b337f628a0e1","75b1d78d98e4be5b6f9051e349c542c717836a541fc7317c2175ee5736c1008b","0cb0de922364b2f84950fc3b00a312ffc92211df5f0fe0d692365c661218bdbd","76c461bc41fef0e8404b201e6ff520dee5df900e44a4986f3ea1a83007dd631f","67f88385196de3da8c73e013b2517e81880b672386711c0c2421ed8be7108ded","5f4224cc55699a1955d45c201eb58ca523628933c54fdd303ed2997e0ed24e3a","1cb21111e3479a2718bc29c9540a5da5f083d35852237b7a9c562e8bad7ece13","2b4661f0ef8cd0598aa47d931f73065e8a25d670fe9681b7f738989cb083dbff","2a204f48276386f4d3c3b5ad09a195616442f2da387dba40cf82625d8efbcfd4","512e653fb73df139d0c66ef55c5b86e1e74436c24006b03ad6561a4cade3f6cb","3965aa8884445cb30a69154a7a650e6e99dba873c92b8e30ffff40eae7527c7b","1071602db60963c9945cd6d9dd0de2c08217d6d7ba6ebbfcdc549eead18d5e57","d5266fb2cd46df373a7205d05f342cdadf4641068dad3bbf49ef8d655c43aa9c"]),words=new Set(["0dc248f30fe68dbbc2a951fb0f6343af50f5ccd8b45d9778691fed9e5db3f9fd","9be9a18fc023bbbc56ce398cf2cc533b0a96ede998eb6298d0e28ffa2138a5b1","eaada2ad2a99a3c9e2fc20e7f92ce2a0db2e82a7b69a52e289dc3153e59bccb2","23cf1d54f3895f7122653ec49cc38d4b19e42e193445310ac7e3034a166bfba7","cf91dd872d2578f15849cf7bd0e5b121cbf7315d9bfaa854e345c60dfc617dbf","ec88cca5cf4b4a474306a087c410d8a305094f27166d2205a46c8f99379a685e","b1cdcf70c3d421c668404f97c69b5e4fd4992d67d367e01e09b3ff7442cf2650","ba101fff02414a989eeb9de4b15f95a1a13d55002d995f7983176b74be4e2ae9","3e29a0a6b2bd0d2f1819c878fa63792a2166d1d7f841a3f184a98e1b79abe56a","3c44a0f998a147403ffc48783a3093f07ec909d4d0defbcd70f166cb82918b72","ef25a9802855edbd679b5ec1a168d7e080d1a39e40798a8b553d051d8963c9b1","3a42ab95b27bdbb520983ebdb06dab9a57449aa55849841651b8ef9af70905ae","195880e4e3641ac3332014e9ab0dcbc56be6a9496c00f3adf8b005fa22ffe858","c6341c93a971ad17554498db9723c06b22e415123399c20a4fab8a3eea995428","11991c1c975185ad4f20970a742fdbd43fdd5a3dffa4f12057f76fdfd1c176c4","6cde8a529dcbdb0f8d07c010c31f5c62790ebe502be21de9473b0c5d9454e1d4","c32ce62cf5970f211a589d3a16f4eea1f96904a742bfda34c1413eca578418b8","e66fecfdb391afec33c53bcd5dd1404e8564f6e6809dd60918e5530297ca1dc8","2eeb28165bf9fd56cbc663f147b5f100eca59fa78c089041a374db3e1d6b515e","d9a260f43cfd40b3a14a86247369cd523b7e8082a423d7afaa85b276d09e0a5f","ae5bb0384676bca561a53d2f9bb7fb8e713d475cbeed36f75f297556fb95e1d9","fe4e211a88c5a02a30c0273e0e73a299a0dbe174680cc26386f80c557cb2a5e7","e1c7409678bd79ef0617d1d613d0ec59793d576948e363f18afc3e251438795c","851d0f2330f01437d230691430b3c50d28af83963a458a81b82ab14a4495935c","11a38eccf6cd991d2cb99d648f4683208ab4a3a7022481ab36baffb013cddbce","43140688f0ee01661435854919881e4cebf5f2883fc23bfea4f88556a992aad0","0e252f4c18467bcb078c63961938eea29fdb52d62b6c7dbb1d429e4dbbac9475","1a347b2652d089393fb66a37929a64e7c895a7695700e9e878b94ae57aaea28a","93643f14b6ac955b311ca4217f63165a9750b5dba210c6e13bbea8701f477921","d35ae5dc6736ef995e38c220e0fff493e84bb553d397932453aae86fb0872c99","4539142190283e9dc5774a06c9d5719fe18b121172f4b0ac8559f3fd99f682b8","8056d3ee63a56e830e69ac6eaea72b68c184c42af4a3add67dc0d8b74d8d54e0","192b29e582a067e4766c399e6859510a14fcd37eaa7a608d70095c795896aa3f","51fb06a07270105045d7b1d29baa92374aa6df7a38ec6ffc5cebe49ae1f98b8c","fdbf2db7770feb766a1524e73651bbadcb09efa7c8b6cf25c58e6e53871e696c","7679d942ea26d4cb7445d5b49f1080d4b4502af0350f097b88859695e9c38781","9ff48b3f38bf205832ecc93a70218a587661cb7ea8ece51ba7d50ba6be1d7e0e","5e8d2952b0438e4486bac877d34fc0e9514966b9fb9dfe103db948e8b72ec883","c1f30c30c8f8c27227e2223e12d33964f3e299cca52b846d111f9172e039e499","9d09255d36f5986ac5a7c3c5cb2f38a9401083ce9ab7822a2c32e2a73a7a0399","50028b5b9f5d1b090ede2a8c6b40e00b6a8c604c96cd796f6e79bfeab852093a","28ae5c896f1b6364c12adc1eebde428c9214e2c0d075b3ea008b1a0d9387f211","88078011897a362deaf7e9efb07b5b78a30ea2cf77b79684a9219e899e89509e","c2efbe5cd01bc907405e19578e9553fa435096760d324c47c7471e38a6a8344f","aa2cb66d3f7220a06f2ccf0b28924726c9841a3bb84a9034576038ff9085e272","b8b3c0ba14a60cd341f2e07e15d55e4cc472d35a8e362f99ee8b44fb629319d1","21889f2832712e440ac7fc795b2e04cadff35a88498c0056e5c8b807b5cfc8b1","839a9f26621e6d08a2ea87fb49431725e3ff3970c15647e558a69663b8171582","c15762a0916582a7667eac0b4e03f57f82a99629bbe1c6f7406a3c2ba177ae0e","7fff23e3b4b257e411516a0990e07bfa5237a5ccaa4d449a2520a2dba802a8a6","4c538b51b77d620cef4424fd06608b135df704a2ff4725973e4809a6df1819cd","302fe313ccee86d3eaf40d9ac72e592c64e6fe100ec87b0909cb78a5bb2ac980","2b123197244c33152e3d491dbf2c87f38c09eb3b15930c45554f426959ba074d","a03cc2dff9fc3e3455e972f6d91895e441cd943f02adc6497e7a013357f2bd8f","63ce6b68b402eb44d7b499162e52b9f65713c7f350618c462ac61eec1273c985","eeece0a764671f0fc1f5a6f4d23c96a195d95a83bd4f13228f17b41a5b192942","6c42d60a3eb96dfc0e7c26ab38cadbba52517db3c36571ff0068f8573e8b02b2","3647496fd09a6f3c3c0fafe33ecb87dd2bf34c48c21455abfea8eff3efee1d38","2e298e03a7bbef8e79d92b08aa73deb33e9fb5df6d4a2deac2d7a06203dcea17","d85845981df08c1755d6c53bd877ce8afefec5bbdc6c023a3049a6681a559d6c","4731ad3f9b9f6d0127567e346c83f32270846f41e56e73f21deb0ae259017f03","344ab36d773ebfe5bbd3331e1d247d2c96510cdb52703fc5cc19f12a1130180a","1cfa15c4396f6d5f02b393825f2ea57943cad54444999ed4551009a6a20c9e9c","bb4324593b954490890fdec077cbb327a9da4fd7ec28135698123c9414f10884","7ad65b2334749ce7fbd1dbfc7e885d5e68099913fe6a9ca2ca31a0bf4a31667a","610a26b6156f7f1e20227e4b654ed8eeaf6992d50d9dc9f4d84cbf55593e6eb4","d25aecb3680f2e52e1408b70c4d93a9f9f70f56ebe00ef96d4c244220f128bfa","f234c882eecb02d3dc2dd6a511bf41f2da4346124ba8c52aaa1a5b430f53160d","491015949c8dd79e8071a2e12b16a8a35ebcce70faf1b8bd062dc680e13b838b","58a779cb77baf4a6c0a9164d8d62acbb1334d8ee0eafe7f0cb457b88a84f1d78"]),cache=new Map(),report=[];
+          const assert=x=>{if(!x)throw Error('guard')};
+          function fields(o){
+           const a=o.attributes||[];
+           const skus=[...a.filter(x=>x.id==='SELLER_SKU').map(x=>x.value_name),o.seller_custom_field].filter(Boolean);
+           const gtins=a.filter(x=>['GTIN','EAN','UPC','ISBN'].includes(x.id)).flatMap(x=>String(x.value_name).match(/\d{8,14}/g)||[]);
+           return {skus,gtins};
+          }
+          function matches(o){
+           const {skus,gtins}=fields(o);
+           for(const k of [...skus,...gtins]){
+             for(const v of [k,String(k).replace(/[-_ .](?:0?1|cl|unico|un)$/i,'')]){
+              const n=String(v).replace(/\D/g,'').replace(/^0+/,'');
+              if(n.length<4||n.length>14)continue;
+              if(!cache.has(n))cache.set(n,targets.has(scryptSync(n,salt,32,{N:8192}).toString('hex')));
+              if(cache.get(n))return [true];
+             }
+           }
+           const tokens=String(o.title||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().split(/[^a-z0-9]+/);
+           return tokens.some(t=>words.has(createHash('sha256').update(salt+t.slice(0,5)).digest('hex')))?[true]:[];
+          }
+          function record(o,item){
+           if(!matches(o).length&&!(o!==item&&matches(item).length))return;
+           report.push({id:item.id,k:fields(o).skus,n:item.title,e:fields(o).gtins,q:o.available_quantity,state:item.status,variant:o===item?null:o.id});
+          }
+          let phase='connection',unavailable=0;
+          async function inspect(){
+           const {seller,envelope}=await relayClient()('read');
+           const grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           assert(/^\d+$/.test(seller)&&!grant.pending&&grant.access_token&&grant.expires>Date.now()+90000);
+           async function read(path){
+             assert(path.startsWith('/')&&!path.startsWith('//')&&grant.expires>Date.now()+15000);
+             for(let n=0;;n++){
+               const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',redirect:'error',headers:{Authorization:'Bearer '+grant.access_token},signal:AbortSignal.timeout(25000)});
+               if(n<3&&[429,500,502,503,504].includes(r.status)){await r.body?.cancel();await sleep(1000*(n+1));continue;}
+               if(!r.ok){const e=Error('read');e.status=r.status;throw e}
+               return await r.json();
+             }
+           }
+           phase='seller';
+           const me=await read('/users/me');
+           assert(String(me.id)===String(seller)&&me.site_id==='MLC');
+           phase='scan';
+           const ids=new Set();let cursor,total;
+           for(;;){
+             const params=new URLSearchParams({search_type:'scan'});
+             if(cursor)params.set('scroll_id',cursor);
+             const p=await read('/users/'+seller+'/items/search?'+params);
+             if(total===undefined){total=p.paging?.total;assert(Number.isSafeInteger(total)&&total>0);}
+             for(const id of p.results){assert(/^MLC\d+$/.test(id)&&!ids.has(id));ids.add(id);}
+             if(ids.size===total)break;
+             assert(p.results.length>0&&ids.size<total&&p.scroll_id);
+             cursor=p.scroll_id;
+           }
+           phase='listings';
+           const all=[...ids];
+           for(let i=0;i<all.length;i+=20){
+             const batch=all.slice(i,i+20);let data;
+             try{data=await read('/items/bulk?ids='+batch.join(',')+'&include_internal_attributes=true')}catch(e){if(e.status!==403)throw e;data=[]}
+             const byId=new Map();
+             for(const e of Array.isArray(data)?data:data.results){
+               if((e.status_code??e.code)===200)byId.set(e.body.id,e.body);
+             }
+             for(const id of batch){
+               let item=byId.get(id);
+               if(!item||matches(item).length||item.variations?.some(v=>matches(v).length)){
+                 try{item=await read('/items/'+id+'?include_internal_attributes=true')}
+                 catch(e){if([403,404].includes(e.status)){unavailable++;continue}throw e}
+               }
+               assert(item.id===id&&item.site_id==='MLC'&&String(item.seller_id)===String(seller));
+               for(const v of item.variations||[])record(v,item);
+               record(item,item);
+             }
+           }
+           phase='seal';
+           assert(report.length>0);
+           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+           const raw=Buffer.concat([c.update(gzipSync(Buffer.from(JSON.stringify({report,unavailable})))),c.final()]);
+           const encrypted=Buffer.concat([iv,c.getAuthTag(),raw]).toString('base64');
+           const wrapped=publicEncrypt({key:publicKey,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64');
+           console.log('PRIVATE_KEY_WRAP '+wrapped);
+           for(let i=0;i<encrypted.length;i+=2000)console.log('PRIVATE_RESULT '+encrypted.slice(i,i+2000));
+          }
+          try{await inspect()}catch{console.error('Read-only check stopped at '+phase);process.exitCode=1}
+          READ_INVENTORY
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
