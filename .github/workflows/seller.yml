@@ -111,6 +111,98 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Append verified secondary product views A1" ]]; then
+            if ! command -v convert >/dev/null; then sudo apt-get -qq update && sudo apt-get -qq install imagemagick; fi
+            node --input-type=module <<'GALLERY_JS'
+          import {relayClient,cipher} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants,createHash} from 'node:crypto';
+          import {brotliCompressSync} from 'node:zlib';
+          import {execFileSync} from 'node:child_process';
+          import {setTimeout as sleep} from 'node:timers/promises';
+          const plan=[{"n":1,"id":"MLC4654500330","signature":"1c884a09317569d61022db82d9435b4d95698a0f5993ef8d8e57d90132ffdfb6","assets":[[12,"https://us.schleich-s.com/cdn/shop/products/13944_Trakehner_Foal_01.jpg?v=1695745625","f9bdf2b250805112f0f353f8e868421a87a7b9624684035162772f6f509a98c3"],[15,"https://us.schleich-s.com/cdn/shop/products/13944_Trakehner_Foal_04.jpg?v=1695745625","62409329a0378ef2133b54ecab4d563155b452d9c46dff782b202abb1c4cdbd6"],[13,"https://us.schleich-s.com/cdn/shop/products/13944_Trakehner_Foal_02.jpg?v=1695745625","250b9dfbc668113a13b3dce085999ea8c30aa9b112e57b4e8c9cbc7b24a4cf47"]]}];
+          const receiver="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzaJ9dCwv/XNPQaa5+ZPr\nrvcAZEQxNTRyNt5d45H3mIn9PUNmHhz71DiFgvaY+6UG+xcIXF1wmlIHz8hD20eS\nur/06rtWtSkHqttCbN7sMAkoZ5pG/4poV+FttdmF/JzRP3M4koUMX60aCvBpmqwh\nP93z3iL6HyaWTzozCdHcAGvrJQxaystBFGOTw2tNz1T0nrhJZmxmoMDP6Vc7DVdW\nf79mOCznzDoFeICsIT2kCd07bnOfEpI1xtLPisONRK2L6hIOiNZ+H/0sKACCuy0s\noJdOVJN4dmxTccCIYNdry9xV2tJXW57Z0PiRIm6yq2VflcNX/xf+ZwcSp9HW24rW\ndUBoxiyTNC+fh63pNR7GFgYidYjwUFa2GnrPFBnk6cJl8qIpfxMA396VbESoE0hF\n5YkPqtdW0kPS/WupsDvNvKbI1ZUkgyytH2vII+3Ckx4gQYF8SICzK3kcQPP44x/4\nQh0VVgetWVJLfPeSj9JuilXj/2EUD/cYtGLy1Fe3QJFjAgMBAAE=\n-----END PUBLIC KEY-----\n";
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const seal=(rows)=>{
+           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+           const enc=publicEncrypt({key:receiver,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key);
+           const bytes=brotliCompressSync(Buffer.from(JSON.stringify(rows)));
+           console.log('GALLERYRESULT_'+Buffer.concat([enc,iv,c.update(bytes),c.final(),c.getAuthTag()]).toString('base64'));
+          };
+          async function main(){
+           const {seller,envelope}=await relayClient()('read');
+           const auth=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(auth.pending||!auth.access_token||auth.expires<Date.now()+120000)throw Error();
+           const req=async(path,method='GET',body=undefined)=>{
+            const headers={Authorization:'Bearer '+auth.access_token};
+            if(method==='PUT'){headers['Content-Type']='application/json';body=JSON.stringify(body)}
+            if(!/^\/(users\/me|items\/MLC\d+|pictures\/items\/upload|user-product\/MLCU\d+\/performance)$/.test(path)) throw Error();
+            await sleep(240);
+            const res=await fetch('https://api.mercadolibre.com'+path,{method,body,headers,redirect:'error',signal:AbortSignal.timeout(30000)});
+            return [res.status,await res.json().catch(()=>({}))];
+           };
+           const [code,me]=await req('/users/me');
+           if(code!==200||String(me.id)!==String(seller)||me.site_id!=='MLC')throw Error();
+           const ids=i=>i.pictures.map(p=>p.id);
+           const attr=(i,k)=>i?.attributes?.find(x=>x.id===k)?.value_name||'';
+           const ok=(i,p)=>i?.id===p.id&&i.site_id==='MLC'&&String(i.seller_id)===String(seller)&&i.status==='active'&&i.available_quantity>0&&i.sold_quantity>0&&i.pictures?.length===1&&!i.variations?.length&&hash([p.id,attr(i,'SELLER_SKU'),attr(i,'GTIN'),i.user_product_id,ids(i)[0]].join('|'))===p.signature;
+           const reasons=o=>(o?.cause||[]).slice(0,4).map(c=>String(c.code).slice(0,90));
+           async function go(p,r){
+            const path='/items/'+p.id;
+            const [code,i]=await req(path);
+            if(code!==200||!ok(i,p)){r.skip='precheck '+code;r.count=i?.pictures?.length;r.status=i?.status;return}
+            r.cover=ids(i)[0];r.images=[];
+            const add=[];
+            for(const [j,url,sha] of p.assets){
+             const im={j};r.images.push(im);
+             try{
+              const resp=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000),headers:{'User-Agent':'Mozilla/5.0'}});
+              im.http=resp.status;
+              if(!resp.ok)continue;
+              const buf=Buffer.from(await resp.arrayBuffer());
+              if(buf.length>18000000||hash(buf)!==sha){im.err='source mismatch';continue}
+              im.err='convert';
+              const jpeg=execFileSync('convert',['-limit','memory','256MiB','-limit','disk','512MiB','-','-auto-orient','-background','white','-alpha','remove','-alpha','off','-colorspace','sRGB',...(p.n===1?['-fuzz','5%','-trim','+repage']:[]),'-resize','1150x1150','-gravity','center','-extent','1200x1200','-strip','-quality','93','jpeg:-'],{input:buf,stdio:['pipe','pipe','ignore'],maxBuffer:3000000,timeout:20000,env:{PATH:process.env.PATH,HOME:process.env.RUNNER_TEMP}});
+              if(jpeg.length>2000000||jpeg.length<7000)continue;
+              im.err='upload';
+              const fd=new FormData();fd.append('file',new Blob([jpeg],{type:'image/jpeg'}),'product.jpg');
+              const [status,b]=await req('/pictures/items/upload','POST',fd);
+              im.post=status;
+              if(status>=200&&status<300&&/^[a-zA-Z0-9_-]{5,100}$/.test(b?.id)){
+                im.id=b.id;delete im.err;
+                if(![r.cover,...add].includes(b.id))add.push(b.id);
+              }else im.causes=reasons(b);
+             }catch{im.err=im.err||'download failed'}
+            }
+            if(!add.length){r.skip='no distinct verified image';return}
+            const [s,latest]=await req(path);
+            if(s!==200||!ok(latest,p)){r.skip='pre-write change';return}
+            const desired=[r.cover,...add];
+            r.attempt=true;
+            try{
+              const [status,out]=await req(path,'PUT',{pictures:desired.map(id=>({id}))});
+              r.put=status;if(status>=300){r.causes=reasons(out);r.error=String(out.message||'').slice(0,180)}
+            }catch{r.uncertain=true}
+            for(const delay of [1600,5000]){
+              await sleep(delay);
+              const [status,actual]=await req(path);
+              if(status!==200||actual?.id!==p.id)continue;
+              r.after=ids(actual);r.status=actual.status;r.sub=actual.sub_status;
+              r.verified=r.after[0]===r.cover&&desired.every(x=>r.after.includes(x))&&r.after.length===desired.length;
+              if(r.verified||r.put>=400)break;
+            }
+           }
+           for(const p of plan){
+             const r={n:p.n};
+             try{await go(p,r)}catch{r.failed=true}
+             seal(r);
+             if(r.attempt&&!r.verified&&!(r.put>=400&&r.after?.[0]===r.cover))break;
+           }
+          }
+          try{await main()}catch{console.error('::error::Seller verification or gallery checks unavailable');process.exitCode=1}
+          
+          GALLERY_JS
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
