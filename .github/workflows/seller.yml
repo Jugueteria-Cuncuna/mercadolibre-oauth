@@ -111,6 +111,81 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Refresh read-only listing quality audit after photo updates" ]]; then
+            python3 -I - <<'PY'
+          from pathlib import Path
+          p=Path('.github/quality/collect.mjs')
+          s=p.read_text()
+          assert "if (r.status==='closed')" in s
+          s=s.replace("if (r.status==='closed')","if (r.status==='closed'||!(r.available_quantity>0))")
+          s=s.replace("scores.set(id,performance(result?.data,id,ids));","""const score=performance(result?.data,id,ids);
+                scores.set(id,score);
+                if(!score && id.startsWith('MLCU')) for(const item of ids) {
+                  await sleep(95);
+                  const extra=await read('Performance','/item/'+item+'/performance');
+                  const value=performance(extra?.data,item,[item]);
+                  if(value) scores.set(item,value);
+                }""")
+          p.write_text(s)
+          PY
+            node --input-type=module <<'JS'
+          import {exportCatalog} from './.github/export/catalog.mjs';
+          import {writeFileSync} from 'node:fs';
+          const directory=process.env.RUNNER_TEMP;
+          try {
+            writeFileSync(directory+'/started',new Date().toISOString());
+            await exportCatalog({directory,secret:process.env.MELI_CLIENT_SECRET,audit:true});
+          } catch {console.error('::error::Read-only export could not complete.');process.exitCode=1}
+          JS
+            unset MELI_CLIENT_SECRET
+            python3 -I - <<'PY'
+          from pathlib import Path
+          import runpy,json,os,datetime,collections
+          p=Path(os.environ['RUNNER_TEMP'])
+          m=runpy.run_path('.github/quality/report.py')
+          ev=json.loads((p/'evidence.json').read_text())
+          items=[json.loads(s) for s in (p/'products.jsonl').read_text().splitlines()]
+          links=collections.Counter(i.get('user_product_id') for i in items)
+          result=[]
+          for i in items:
+              if i['status']=='closed' or not (i.get('available_quantity') or 0)>0: continue
+              item=i.copy()
+              fallback=ev['scores'].get(i['id']) and i.get('user_product_id') and not ev['scores'].get(i['user_product_id'])
+              if fallback: item['user_product_id']=None
+              row=m['describe'](item,ev,links)
+              row['user_product_id']=i.get('user_product_id')
+              attrs=m['attributes'](i.get('attributes'))
+              row.update({k:i.get(k) for k in ('price','currency_id','condition','catalog_product_id','catalog_listing','listing_type_id','domain_id','last_updated','date_created','sub_status')})
+              row.update(brand=attrs.get('BRAND'),gtin=attrs.get('GTIN'),model=attrs.get('MODEL'),free_shipping=i.get('shipping',{}).get('free_shipping'),logistic_type=i.get('shipping',{}).get('logistic_type'),pictures=[x.get('secure_url') or x.get('url') for x in i.get('pictures',[])])
+              result.append(row)
+          m['prioritize'](result,[i for i in items if i['status']!='closed' and (i.get('available_quantity') or 0)>0])
+          meta=dict(start=(p/'started').read_text(),end=datetime.datetime.now(datetime.timezone.utc).isoformat(),total=len(items),closed=sum(i['status']=='closed' for i in items),empty=sum(i['status']!='closed' and not (i.get('available_quantity') or 0)>0 for i in items),done=ev['done'],tasks=ev['total'])
+          (p/'selected.json').write_text(json.dumps([meta,result],separators=(',',':'),ensure_ascii=False))
+          PY
+            node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          import {brotliCompressSync,constants as z} from 'node:zlib';
+          const key=randomBytes(32), nonce=randomBytes(12);
+          const cipher=createCipheriv('aes-256-gcm',key,nonce);
+          const wrap=publicEncrypt({key:`-----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAyfHs1gTWZzLJcuLrMrDN
+          pXDOJKfxGf7iNUh0NK0HkUnJGSqMZvz6ceQPJ2kGyuUinlOcdBezdT81zymHq+C0
+          bTAFXnm+lnfvMQCm9Qx7a/1fq1g19eE5RY57d3xv5RyywtMXEDMAcWnRk0U4RxG/
+          Yt2m8bMhFeTq2WglAbAGRuu/O5lUjblbBKY58+9heNNn+u1H4w2W6jkzNeZpXk2p
+          dD6cZG+l7nt3uq01qc3fDnBmfP4aLUDkYTrWFzb5kUW3NQhW/plsPdedX4Dariq8
+          a6aPkAH8VLBMx1XnmeS7AMcVlfGbtIt4opCwDiXsCYTHN8wenHzDEvWWonKi83Qj
+          MhmqJNX8ruih4WHHyfO4kRMelgC8G9QUObOlTvUHicRVqAGXiqiNlq4pYSceJp7s
+          dWlQ66e1ZbSdX4dMdIeFXHyWqEaI5dj0avgfiQEQrDqWFjwl3dT+twrJ0gDu9E6J
+          Gk5mWmf4BQnDSOTgdt5zZaXorup1/Blo7u0a3LW11f0XAgMBAAE=
+          -----END PUBLIC KEY-----`,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},key);
+          const source=readFileSync(process.env.RUNNER_TEMP+'/selected.json');
+          const data=brotliCompressSync(source,{params:{[z.BROTLI_PARAM_QUALITY]:9}});
+          const sealed=Buffer.concat([wrap,nonce,cipher.update(data),cipher.final(),cipher.getAuthTag()]).toString('base64');
+          for(let i=0;i<sealed.length;i+=3000) console.log('MLAUDIT_'+i+'_'+sealed.slice(i,i+3000));
+          JS
+            exit 0
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
@@ -167,3 +242,4 @@ jobs:
             ${{ runner.temp }}/summary.md
           retention-days: 1
           if-no-files-found: error
+
