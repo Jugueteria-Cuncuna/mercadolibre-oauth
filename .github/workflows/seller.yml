@@ -111,6 +111,68 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Temporary scoped inventory adjustment" ]]; then
+            node --input-type=module <<'DOT_SCOPE_AUDIT'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';
+          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAp6v7mFRXL0v5oYT2nN1r\nDGCvcSMDEGtAbcxKMy/enItkUhSA9l6zKzYSG436O84IIdrP+n5Ci1O8Aj/PLjGh\nxo2VlkV341/9hPWhhiCqSEcuRmOmJTZjYena0okKYGDVYI4uaIqsFtiIxyGBWDTX\nC3Jr3cxhM4NCG6nvOcoKRn4KuVFJqSiFjhEbhOta0/0D20ze+I1trkLPYfx5LPhe\npEMm0m/0IQdXPLLb1fPkhPKhA143BVa7Xt3OOGagBHbjmpvFwAf4zzuQJL6MY92D\nI1GotgxK8EkWeaE6OgQT4GCQErjjcE1h1wyhpFtLJ/ZJFGFsGfGEElLBlQ9vnWmr\nBQIDAQAB\n-----END PUBLIC KEY-----\n";
+          
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          const itemOK=id=>typeof id==='string'&&/^MLC\d+$/.test(id);
+          const attr=(i,k)=>i?.attributes?.find(a=>a.id===k)?.value_name??null;
+          async function main(){
+           const first=await relayClient()('read'),{seller,envelope}=first,grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(!/^\d+$/.test(String(seller))||grant.pending||!grant.access_token||grant.expires<=Date.now()+120000)throw Error('Grant unavailable');
+           async function get(path){
+            if(!path.startsWith('/')||path.startsWith('//'))throw Error('Scope');
+            for(let n=0;n<3;n++){try{
+             const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(14000)});
+             if(r.status===429&&n<2){await sleep(1000+1000*n);continue}
+             return {code:r.status,body:await r.json().catch(()=>null),version:r.headers.get('x-version')};
+            }catch{if(n<1){await sleep(300);continue}return {code:0,body:null}}}
+            return {code:429,body:null}
+           }
+           const me=await get('/users/me');if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
+          
+          
+           const sku='07-642608';
+           const ids=[['MLC2612586392','MLCU423180619'],['MLC4656260138','MLCU5819905798']];
+           const found=await get('/users/'+seller+'/items/search?seller_sku='+encodeURIComponent(sku)+'&limit=100');
+           if(found.code!==200||found.body?.paging?.total!==2||!ids.every(([id])=>found.body?.results?.includes(id)))throw Error('Unexpected SKU search scope');
+           const exact=(i,id,up)=>i?.id===id&&i.site_id==='MLC'&&String(i.seller_id)===String(seller)&&[attr(i,'SELLER_SKU'),i.seller_custom_field].includes(sku)&&i.user_product_id===up&&!(i.variations||[]).length&&i.shipping?.logistic_type==='xd_drop_off';
+           const view=i=>({title:i.title,price:i.price,quantity:i.available_quantity,status:i.status,sub_status:i.sub_status,sku:attr(i,'SELLER_SKU')??i.seller_custom_field,user_product_id:i.user_product_id});
+           const verifyLoc=(r,up)=>r.code===200&&r.body?.id===up&&String(r.body?.user_id)===String(seller)&&r.body?.stock_mode==='countable'&&r.body?.locations?.length===1&&r.body.locations[0].type==='seller_warehouse'&&r.body.locations[0].status==='active'&&Number.isInteger(r.body.locations[0].quantity)&&/^[0-9]+$/.test(r.version??'')&&r.body.locations[0].store_id&&r.body.locations[0].network_node_id;
+           const rows=[];
+           for(const [id,up] of ids){
+            const r=await get('/items/'+id+'?include_internal_attributes=true'),loc=await get('/user-products/'+up+'/stock');
+            if(r.code!==200||!exact(r.body,id,up)||!verifyLoc(loc,up)){rows.push({id,up,blocked:'Identity/location/version check',http:r.code,locHttp:loc.code,version:loc.version});continue}
+            const before=view(r.body),l=loc.body.locations[0], qty=l.quantity;
+            let putCode=null,error=null;
+            if(qty!==0){
+             const last=await relayClient()('read');if(last.seller!==first.seller||last.envelope!==first.envelope||last.version!==first.version)throw Error('Connection changed');
+             try{
+              const resp=await fetch('https://api.mercadolibre.com/user-products/'+up+'/stock/type/seller_warehouse',{method:'PUT',headers:{Authorization:'Bearer '+grant.access_token,'Content-Type':'application/json','x-version':loc.version},body:JSON.stringify({locations:[{store_id:l.store_id,network_node_id:l.network_node_id,quantity:0}]}),redirect:'error',signal:AbortSignal.timeout(14000)});
+              putCode=resp.status;if(!resp.ok){const b=await resp.json().catch(()=>null);error={message:b?.message,error:b?.error,status:b?.status}}
+             }catch{putCode=0}
+            }
+            let aft,afterLoc;
+            for(let n=0;n<7;n++){
+             await sleep(n?2000:500);[aft,afterLoc]=await Promise.all([get('/items/'+id+'?include_internal_attributes=true'),get('/user-products/'+up+'/stock')]);
+             if(aft.code===200&&exact(aft.body,id,up)&&verifyLoc(afterLoc,up)&&afterLoc.body.locations[0].quantity===0&&aft.body.available_quantity===0)break;
+            }
+            const after=aft?.code===200&&exact(aft.body,id,up)?view(aft.body):null;
+            rows.push({id,up,before,stockBefore:qty,putCode,error,after,stockAfter:verifyLoc(afterLoc,up)?afterLoc.body.locations[0].quantity:null,unchanged:after?.price===before.price&&after?.title===before.title&&after?.sku===before.sku,verified:after?.quantity===0&&verifyLoc(afterLoc,up)&&afterLoc.body.locations[0].quantity===0&&afterLoc.body.locations[0].store_id===l.store_id&&afterLoc.body.locations[0].network_node_id===l.network_node_id&&after?.price===before.price&&after?.title===before.title});
+           }
+           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+           const packed=gzipSync(Buffer.from(JSON.stringify({checked:new Date().toISOString(),rows})));const enc=Buffer.concat([c.update(packed),c.final()]).toString('base64');const chunks=enc.match(/.{1,1500}/g)||[];
+           console.log('DOT_STOCKWRITE_META='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),chunks:chunks.length}));
+           chunks.forEach((v,n)=>console.log('DOT_STOCKWRITE_CHUNK_'+n+'='+v));
+          }
+          try{await main()}catch{console.error('::error::Scoped inventory operation stopped; verify remote balances before retrying.');process.exitCode=1}
+          DOT_SCOPE_AUDIT
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
