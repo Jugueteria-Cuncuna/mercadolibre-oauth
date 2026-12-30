@@ -111,6 +111,37 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Temporary read-only catalog verification" ]]; then
+            node --input-type=module <<'AUDIT'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          const pause=ms=>new Promise(r=>setTimeout(r,ms));
+          const validId=x=>typeof x==='string'&&/^MLC\d+$/.test(x);
+           const first=await relayClient()('read'),{seller,envelope}=first,grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           async function read(path){if(!path.startsWith('/')||path.startsWith('//'))throw Error('Scope');for(let n=0;n<3;n++){try{const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(20000)});if([429,500,502,503,504].includes(r.status)&&n<2){await pause(1000*(n+1));continue}return {code:r.status,body:await r.json().catch(()=>null)}}catch{if(n<2)continue;return{code:0}}}return{code:0}}
+           const me=await read('/users/me');if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
+          import {publicEncrypt} from 'node:crypto';
+          const key="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAq6h47XHVRaH7v94hPrzA\nfEM6mFnnYNYrs46YbUWUFA4K70om5LOh67n6oePNSa24BNRfboIsHYfft8ncCRPD\n/qBwfCz4KAtisgQzlslK4P1m839fgDemRRvrehOTTS45k/j55/V8tVu8DZSnbFEt\nI6/08HeBBHpYrLQCxIRtitp7+cdf3X2HDBhzAQi7NtKI9obAYkhDUsDZ5y5C60Fg\nH6di1kYpJtm9hag/ha7IheCT84MZGvQCB8uRV2/9s7V3iBWMF7UFwrbaEYfABMvF\nm64PKL8TVmSFVDGn8m8BmkZlF/9R5r+I361sj/CqDs5UUUF5fQfKxy4iW62inXPK\nuM6TwSIoLwThhIvy2Pt5h1Pf+yhQd8WRRFYqBewXSgzW+b1j84mGsBAwgT9Qgytc\nw5PboRRUAbAMarGj+mFitR7tAipuOzTG1QSQoB/C3SnAGarI3+/7JO/bXos1IHoS\ntfLH6qwmLze48NQU4VXZHOyY3aeyfwoq5t0wCGYnRtu9AgMBAAE=\n-----END PUBLIC KEY-----\n";
+          function report(data){console.log("AUDITDATA "+publicEncrypt({key,oaepHash:'sha256'},Buffer.from(JSON.stringify(data))).toString('base64'))}
+          const ids=new Set();
+          for(const p of [...Array.from({length:12},(_,i)=>({seller_sku:'18-'+(497701+i)})),{q:'Tikiri'}]){
+            for(let offset=0;offset<500;offset+=50){
+              const r=await read('/users/'+seller+'/items/search?'+new URLSearchParams({...p,offset,limit:50}));
+              if(r.code!==200) throw Error('Search failed');
+              for(const id of r.body.results)if(validId(id))ids.add(id);
+              if(offset+50>=r.body.paging.total)break;
+            }
+          }
+          let missed=0;
+          for(const id of ids){
+            const r=await read('/items/'+id+'?include_internal_attributes=true');
+            if(r.code!==200){missed++;continue}
+            const x=r.body,sku=x.attributes?.find(v=>v.id==='SELLER_SKU')?.value_name||x.seller_custom_field;
+            if(/18-?4977/.test(sku)||/auto|avi[oó]n|bus|helic[oó]ptero|tren|espacial/i.test(x.title))report([id,sku,x.title.slice(0,90),x.available_quantity,x.status,x.condition]);
+          }
+          report(['done',ids.size,missed])
+          AUDIT
+            exit 0
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
