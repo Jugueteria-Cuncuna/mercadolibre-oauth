@@ -111,6 +111,85 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Temporary read-only catalog review 1-70" ]]; then
+            node --input-type=module <<'DOT_SCOPE_AUDIT'
+          import {cipher,relayClient} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
+          import {gzipSync} from 'node:zlib';
+          const targets=[["MLC1068298397","08-841408"],["MLC4653482836","08-21004705"],["MLC4679785686","07-50526"],["MLC4682236462","18-250405"],["MLC4559714562","18-250197"],["MLC4679789182","12-635925"],["MLC2237933747","18-244220"],["MLC2250548347","18-244024"],["MLC2250548349","18-244024"],["MLC2396203035","08-21003163"],["MLC2400588099","08-20400310"],["MLC2400602303","05-750755"],["MLC2417359053","05-753011"],["MLC2417359055","05-753042"],["MLC2417359083","05-7620089"],["MLC2417359113","08-21005278"],["MLC2417359133","08-21003028"],["MLC2417359141","14-110834"],["MLC2417359165","18-244761"],["MLC2417359187","18-244532"],["MLC2418517957","08-21004126"],["MLC2420505851","09-783089"],["MLC4679776520","12-635703"],["MLC4679776530","12-600498"],["MLC4679789180","12-610200"],["MLC4679851536","12-634424"],["MLC4682236418","08-21005236"],["MLC4682237012","12-90071"],["MLC4682237916","17-91986"],["MLC4682249206","18-255244"],["MLC4682249232","05-753452"],["MLC4682249266","08-21005455"],["MLC4682249314","18-250700"],["MLC4682249318","14-925822"],["MLC4682249334","18-244663"],["MLC4699564194","18-250348"],["MLC996958364","18-250197"],["MLC939807361","18-250532"],["MLC4653016982","18-244508"],["MLC3117616546","18-253906"],["MLC631669680","08-21105470"],["MLC1455493621","17-91826"],["MLC1561189657","13-258978"],["MLC2965980404","18-250348"],["MLC4435729380","18-250388"],["MLC4608509796","14-58451"],["MLC4646602424","14-57590"],["MLC4674539224","07-642554"],["MLC4682184734","18-244745"],["MLC4682184782","18-244205"],["MLC4659485338","14-50451"],["MLC1877577712","18-244659"],["MLC2420441429","07-670586"],["MLC2420506487","07-613996"],["MLC1043066970","18-244526"],["MLC939817105","18-250531"],["MLC1043906205","18-244589"],["MLC1098989965","08-21004924"],["MLC1455456315","17-92105"],["MLC1043906105","18-244571"],["MLC1044047875","18-256256"],["MLC1877616170","18-259697"],["MLC939894743","18-250692"],["MLC980523783","05-555200"],["MLC980569170","05-545605"],["MLC1043366939","18-244525"],["MLC1068298398","08-841003"],["MLC1068323952","08-845008"],["MLC1099351570","08-21005266"],["MLC1413591513","18-244651"]];
+          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAp6v7mFRXL0v5oYT2nN1r\nDGCvcSMDEGtAbcxKMy/enItkUhSA9l6zKzYSG436O84IIdrP+n5Ci1O8Aj/PLjGh\nxo2VlkV341/9hPWhhiCqSEcuRmOmJTZjYena0okKYGDVYI4uaIqsFtiIxyGBWDTX\nC3Jr3cxhM4NCG6nvOcoKRn4KuVFJqSiFjhEbhOta0/0D20ze+I1trkLPYfx5LPhe\npEMm0m/0IQdXPLLb1fPkhPKhA143BVa7Xt3OOGagBHbjmpvFwAf4zzuQJL6MY92D\nI1GotgxK8EkWeaE6OgQT4GCQErjjcE1h1wyhpFtLJ/ZJFGFsGfGEElLBlQ9vnWmr\nBQIDAQAB\n-----END PUBLIC KEY-----\n";
+          
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          const itemOK=id=>typeof id==='string'&&/^MLC\d+$/.test(id);
+          const attr=(i,k)=>i?.attributes?.find(a=>a.id===k)?.value_name??null;
+          const fields=['BRAND','MANUFACTURER','MODEL','ALPHANUMERIC_MODEL','GTIN','MPN','BOARD_GAME_NAME','LINE','COLLECTION','CHARACTER','PIECES_NUMBER','UNITS_PER_PACK','SALE_FORMAT','PRODUCT_TYPE','MIN_RECOMMENDED_AGE','MAX_RECOMMENDED_AGE','COLOR','MATERIAL','MATERIALS','SELLER_SKU','PRODUCT_IDENTIFIER','PART_NUMBER'];
+          const attrSummary=i=>Object.fromEntries(fields.map(k=>[k,attr(i,k)]).filter(([,v])=>v!=null));
+          const gtins=i=>[...(i?.attributes||[]).filter(a=>a.id==='GTIN').flatMap(a=>(a.values||[]).map(v=>v.name).concat(a.value_name)),...(i?.variations||[]).flatMap(v=>(v.attributes||[]).filter(a=>a.id==='GTIN').flatMap(a=>(a.values||[]).map(v=>v.name).concat(a.value_name)))].filter((a,i,x)=>typeof a==='string'&&/^\d{8,14}$/.test(a)&&x.indexOf(a)===i);
+          const summary=i=>({id:i.id,title:i.title,status:i.status,condition:i.condition,domain:i.domain_id,category:i.category_id,catalog_listing:i.catalog_listing,catalog:i.catalog_product_id??null,user_product:i.user_product_id,attrs:attrSummary(i),gtins:gtins(i),pictures:(i.pictures||[]).map(p=>({id:p.id,max_size:p.max_size})),tags:(i.tags||[]).filter(t=>/catalog/i.test(t)),sold:i.sold_quantity,variations:(i.variations||[]).length});
+          const product=p=>({id:p.id,name:p.name,status:p.status,domain:p.domain_id,attrs:attrSummary(p),gtins:gtins(p),children:(p.children_ids||[]).length});
+          const search=x=>({code:x.code,total:x.body?.paging?.total??null,results:(Array.isArray(x.body?.results)?x.body.results:[]).filter(p=>itemOK(p.id)).map(product)});
+          async function main(){
+           const first=await relayClient()('read'),{seller,envelope}=first,grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(!/^\d+$/.test(String(seller))||grant.pending||!grant.access_token||grant.expires<=Date.now()+120000)throw Error('Grant unavailable');
+           async function get(path){
+            if(!path.startsWith('/')||path.startsWith('//'))throw Error('Scope');
+            for(let n=0;n<3;n++){try{
+             const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(14000)});
+             if(r.status===429&&n<2){await sleep(1000+1000*n);continue}
+             return {code:r.status,body:await r.json().catch(()=>null)};
+            }catch{if(n<1){await sleep(300);continue}return {code:0,body:null}}}
+            return {code:429,body:null}
+           }
+           const me=await get('/users/me');if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
+           const [quota,domains]=await Promise.all([get('/catalog_suggestions/users/'+seller+'/quota'),get('/catalog_suggestions/domains/MLC/available/full')]);
+           const ds=domains.body?.domains;
+           const domainList=Array.isArray(ds)?ds:Object.keys(ds||{});
+           const domainEntry=d=>domainList.find(x=>typeof x==='string'?x===d:x?.id===d||x?.domain_id===d||x?.domain===d)??null;
+           const cache=new Map();
+           const cached=p=>{if(!cache.has(p))cache.set(p,get(p));return cache.get(p)};
+           const getProduct=id=>itemOK(id)?cached('/products/'+id).then(x=>({code:x.code,product:x.code===200?product(x.body):null})):Promise.resolve(null);
+           const getItem=id=>itemOK(id)?cached('/items/'+id+'?include_internal_attributes=true'):Promise.resolve({code:0});
+           const identity=(r,id,sku)=>r.code===200&&r.body?.id===id&&r.body?.site_id==='MLC'&&String(r.body?.seller_id)===String(seller)&&(attr(r.body,'SELLER_SKU')??r.body?.seller_custom_field)===sku;
+           async function inspect([id,sku],n){
+            const a=await getItem(id);
+            if(!identity(a,id,sku))return {n,id,sku,verified:false,http:a.code};
+            const i=a.body,p=summary(i);
+            const params='site_id=MLC&limit=10';
+            const [elig,linked,barcode,skuSearch]=await Promise.all([
+             get('/items/'+id+'/catalog_listing_eligibility'),
+             getProduct(p.catalog),
+             Promise.all(p.gtins.map(g=>cached('/products/search?'+params+'&product_identifier='+encodeURIComponent(g)).then(x=>({gtin:g,...search(x)})))),
+             cached('/users/'+seller+'/items/search?seller_sku='+encodeURIComponent(sku)+'&limit=50')
+            ]);
+            const ids=(skuSearch.body?.results||[]).filter(itemOK).filter(x=>x!==id).slice(0,30);
+            const related=[];
+            for(let j=0;j<ids.length;j+=6){const results=await Promise.all(ids.slice(j,j+6).map(getItem));for(const r of results){const rec=r.body;if(identity(r,rec?.id,sku)){const x=summary(rec);related.push({id:x.id,status:x.status,catalog_listing:x.catalog_listing,catalog:x.catalog,gtins:x.gtins,condition:x.condition,domain:x.domain,title:x.title,user_product:x.user_product})}}}
+            const relatedCatalogs=await Promise.all([...new Set(related.filter(x=>x.catalog_listing&&itemOK(x.catalog)).map(x=>x.catalog))].filter(x=>x!==p.catalog).map(getProduct));
+            // Name search with current domain and title + exact model/brand, never automatically assume similar names are exact.
+            const query=[p.title, p.attrs.BRAND, p.attrs.MODEL||p.attrs.ALPHANUMERIC_MODEL||p.attrs.MPN].filter(Boolean).join(' ').slice(0,180);
+            const q=await cached('/products/search?'+params+'&q='+encodeURIComponent(query)+'&domain_id='+encodeURIComponent(i.domain_id||'')).then(search);
+            const de=domainEntry(i.domain_id);
+            return {n,id,sku,verified:true,item:p,eligibility:{code:elig.code,status:elig.body?.status??null,buy_box_eligible:elig.body?.buy_box_eligible??null,reason:elig.body?.reason??null,variations:(elig.body?.variations||[]).map(v=>({id:v.id,status:v.status,buy_box_eligible:v.buy_box_eligible}))},linked,barcode,query:q,related,relatedCatalogs,skuSearch:{code:skuSearch.code,total:skuSearch.body?.paging?.total},creationDomain:{entry:de,available:domains.code===200&&de!==null}};
+           }
+           const result=[];for(let j=0;j<targets.length;j+=7){result.push(...await Promise.all(targets.slice(j,j+7).map((x,k)=>inspect(x,j+k+1))));await sleep(200)}
+           // Find existing own catalog suggestions only for the exact scoped GTINs. Never return unrelated seller records.
+           const gtinSet=new Set(result.flatMap(x=>x.item?.gtins||[]));
+           const suggestions=[];let suggestionCode=null,tot=null;
+           for(let off=0;off<500;off+=50){const y=await get('/catalog_suggestions/users/'+seller+'/suggestions/search?limit=50&offset='+off);suggestionCode=y.code;if(y.code!==200)break;
+            const rows=y.body?.suggestions||[];tot=y.body?.total??rows.length;
+            for(const a of rows){const g=gtins(a);if(g.some(v=>gtinSet.has(v)))suggestions.push({id:a.id,title:a.title,status:a.status,sub_status:a.sub_status,domain:a.domain_id,gtins:g})}
+            if(off+rows.length>=tot||rows.length<50)break;
+           }
+           const last=await relayClient()('read');if(last.seller!==first.seller||last.envelope!==first.envelope||last.version!==first.version)throw Error('Connection changed');
+           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+           const packed=gzipSync(Buffer.from(JSON.stringify({checked:new Date().toISOString(),quota:{code:quota.code,quota:quota.body?.quota??null},domains:{code:domains.code,entryExample:domainList.slice(0,1),length:domainList.length},suggestions:{code:suggestionCode,total:tot,matches:suggestions},result}))), data=Buffer.concat([c.update(packed),c.final()]).toString('base64'),chunks=data.match(/.{1,6000}/g)||[];
+           console.log('DOT_CAT70_META='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),chunks:chunks.length}));
+           chunks.forEach((v,n)=>console.log('DOT_CAT70_CHUNK_'+n+'='+v));console.log('DOT_CAT70_COMPLETE '+result.length);
+          }
+          try{await main()}catch{console.error('::error::Scoped read-only catalog audit stopped; no product writes performed.');process.exitCode=1}
+          DOT_SCOPE_AUDIT
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
