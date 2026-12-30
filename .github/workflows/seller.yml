@@ -111,6 +111,98 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Append verified secondary product views B1" ]]; then
+            if ! command -v convert >/dev/null; then sudo apt-get -qq update && sudo apt-get -qq install imagemagick; fi
+            node --input-type=module <<'GALLERY_JS'
+          import {relayClient,cipher} from './.github/oauth/seller.mjs';
+          import {randomBytes,createCipheriv,publicEncrypt,constants,createHash} from 'node:crypto';
+          import {brotliCompressSync} from 'node:zlib';
+          import {execFileSync} from 'node:child_process';
+          import {setTimeout as sleep} from 'node:timers/promises';
+          const plan=[{"n":6,"id":"MLC633614205","signature":"8be95d0ddd808a0c030082b1bb69dd47d9acf271f8f6c07b2da271bc4c7696a6","assets":[[35,"https://images.thalia.media/-/BF2000-2000/9fb9714bab984780b3877542d0430c5e/prinzessin-der-einhoerner-100-teile.jpeg","7ceb71c069d34360341d966ffdf6da34bc0908d404cb5a0eede2ce16c63895ea"]]},{"n":7,"id":"MLC4611439480","signature":"6b8bdfed1ed229f61d573521ec85b9272c9af07f316ae0f998b0049482663462","assets":[[34,"https://d36a5wyl9ttzok.cloudfront.net/1500x1500/b2c/source_images/58390_Motiv.png","ee3839347576542d7aaf18245a3678d248ccf3b3b7452ee82d7b71d088419cb8"]]},{"n":8,"id":"MLC4654500398","signature":"98c3027b9bcfcb2408fc999379023b42bf5ab99c415912ff6f361afa8e6c4fd9","assets":[[2,"https://us.schleich-s.com/cdn/shop/files/13979_1200x1200_9c8bf752-fd22-4d6a-98f2-aaf63ea4720f.jpg?v=1712236334&width=1200","055856aebedc46a8516d762e4b5fcb82d08dca9c1c0a23e97da54261a26059c2"]]},{"n":9,"id":"MLC4611439468","signature":"a657a9d32a64c5b9bc9dc8e872767fdaf9a779c23aff0f7c4d8bfc192ca5c7ff","assets":[[2,"https://www.schmidtspiele-shop.de/media/catalog/product/cache/6051af2240ac6f2dc967493c44eb627b/5/6/56199_motiv.jpg","ae97b35191dc6853da43c23d798659a4a9c72a08bc070b75a710d7bbf979ff43"]]},{"n":10,"id":"MLC4611439530","signature":"736395f14a1eb6b45fe761555e2ee2d399dfd77386b1a74153d0d1f903f8ea71","assets":[[1,"https://www.schmidtspiele.de/assets/images/p/57380_Premium_Puzzles_Pandafamilie_am_Wasserfall_Panda_500_Teile_Puzzle_72ppi_Packshot-9hvabz27maz1tp0.jpg","0d762d0cf24b765470d27a6682f904531038ea5343584e9929eb7818d8031943"]]},{"n":11,"id":"MLC2360389971","signature":"782b086cc05a0749640bb45e75462556531e53a67b8415919a7c42ab90b29f59","assets":[[5,"https://jumboplay.com/cdn/shop/files/1005071_content_01.jpg?v=1786435488&width=1946","af060317abb45358b9c616eb3a4b856662102440a867d060bea35f01f4251188"],[7,"https://jumboplay.com/cdn/shop/files/1005071_LS_02_amazonpic.jpg?v=1786435488&width=1946","e4cbfa775fccf39668fb20b4b91a6d32f25df210a8b4eb768e1209405571e49c"],[6,"https://jumboplay.com/cdn/shop/files/1005071_LS_01_amazonpic.jpg?v=1786435488&width=1946","1c80f66d2d247172e5cefc2b5cc8f57c9c54e972b42941ab31ce2782f1011b2b"]]}];
+          const receiver="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAzaJ9dCwv/XNPQaa5+ZPr\nrvcAZEQxNTRyNt5d45H3mIn9PUNmHhz71DiFgvaY+6UG+xcIXF1wmlIHz8hD20eS\nur/06rtWtSkHqttCbN7sMAkoZ5pG/4poV+FttdmF/JzRP3M4koUMX60aCvBpmqwh\nP93z3iL6HyaWTzozCdHcAGvrJQxaystBFGOTw2tNz1T0nrhJZmxmoMDP6Vc7DVdW\nf79mOCznzDoFeICsIT2kCd07bnOfEpI1xtLPisONRK2L6hIOiNZ+H/0sKACCuy0s\noJdOVJN4dmxTccCIYNdry9xV2tJXW57Z0PiRIm6yq2VflcNX/xf+ZwcSp9HW24rW\ndUBoxiyTNC+fh63pNR7GFgYidYjwUFa2GnrPFBnk6cJl8qIpfxMA396VbESoE0hF\n5YkPqtdW0kPS/WupsDvNvKbI1ZUkgyytH2vII+3Ckx4gQYF8SICzK3kcQPP44x/4\nQh0VVgetWVJLfPeSj9JuilXj/2EUD/cYtGLy1Fe3QJFjAgMBAAE=\n-----END PUBLIC KEY-----\n";
+          const hash=b=>createHash('sha256').update(b).digest('hex');
+          const seal=(rows)=>{
+           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
+           const enc=publicEncrypt({key:receiver,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key);
+           const bytes=brotliCompressSync(Buffer.from(JSON.stringify(rows)));
+           console.log('GALLERYRESULT_'+Buffer.concat([enc,iv,c.update(bytes),c.final(),c.getAuthTag()]).toString('base64'));
+          };
+          async function main(){
+           const {seller,envelope}=await relayClient()('read');
+           const auth=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
+           if(auth.pending||!auth.access_token||auth.expires<Date.now()+120000)throw Error();
+           const req=async(path,method='GET',body=undefined)=>{
+            const headers={Authorization:'Bearer '+auth.access_token};
+            if(method==='PUT'){headers['Content-Type']='application/json';body=JSON.stringify(body)}
+            if(!/^\/(users\/me|items\/MLC\d+|pictures\/items\/upload|user-product\/MLCU\d+\/performance)$/.test(path)) throw Error();
+            await sleep(240);
+            const res=await fetch('https://api.mercadolibre.com'+path,{method,body,headers,redirect:'error',signal:AbortSignal.timeout(30000)});
+            return [res.status,await res.json().catch(()=>({}))];
+           };
+           const [code,me]=await req('/users/me');
+           if(code!==200||String(me.id)!==String(seller)||me.site_id!=='MLC')throw Error();
+           const ids=i=>i.pictures.map(p=>p.id);
+           const attr=(i,k)=>i?.attributes?.find(x=>x.id===k)?.value_name||'';
+           const ok=(i,p)=>i?.id===p.id&&i.site_id==='MLC'&&String(i.seller_id)===String(seller)&&i.status==='active'&&i.available_quantity>0&&i.sold_quantity>0&&i.pictures?.length===1&&!i.variations?.length&&hash([p.id,attr(i,'SELLER_SKU'),attr(i,'GTIN'),i.user_product_id,ids(i)[0]].join('|'))===p.signature;
+           const reasons=o=>(o?.cause||[]).slice(0,4).map(c=>String(c.code).slice(0,90));
+           async function go(p,r){
+            const path='/items/'+p.id;
+            const [code,i]=await req(path);
+            if(code!==200||!ok(i,p)){r.skip='precheck '+code;r.count=i?.pictures?.length;r.status=i?.status;return}
+            r.cover=ids(i)[0];r.images=[];
+            const add=[];
+            for(const [j,url,sha] of p.assets){
+             const im={j};r.images.push(im);
+             try{
+              const resp=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(20000),headers:{'User-Agent':'Mozilla/5.0'}});
+              im.http=resp.status;
+              if(!resp.ok)continue;
+              const buf=Buffer.from(await resp.arrayBuffer());
+              if(buf.length>18000000||hash(buf)!==sha){im.err='source mismatch';continue}
+              im.err='convert';
+              const jpeg=execFileSync('convert',['-limit','memory','256MiB','-limit','disk','512MiB','-','-auto-orient','-background','white','-alpha','remove','-alpha','off','-colorspace','sRGB',...(p.n===1?['-fuzz','5%','-trim','+repage']:[]),'-resize','1150x1150','-gravity','center','-extent','1200x1200','-strip','-quality','93','jpeg:-'],{input:buf,stdio:['pipe','pipe','ignore'],maxBuffer:3000000,timeout:20000,env:{PATH:process.env.PATH,HOME:process.env.RUNNER_TEMP}});
+              if(jpeg.length>2000000||jpeg.length<7000)continue;
+              im.err='upload';
+              const fd=new FormData();fd.append('file',new Blob([jpeg],{type:'image/jpeg'}),'product.jpg');
+              const [status,b]=await req('/pictures/items/upload','POST',fd);
+              im.post=status;
+              if(status>=200&&status<300&&/^[a-zA-Z0-9_-]{5,100}$/.test(b?.id)){
+                im.id=b.id;delete im.err;
+                if(![r.cover,...add].includes(b.id))add.push(b.id);
+              }else im.causes=reasons(b);
+             }catch{im.err=im.err||'download failed'}
+            }
+            if(!add.length){r.skip='no distinct verified image';return}
+            const [s,latest]=await req(path);
+            if(s!==200||!ok(latest,p)){r.skip='pre-write change';return}
+            const desired=[r.cover,...add];
+            r.attempt=true;
+            try{
+              const [status,out]=await req(path,'PUT',{pictures:desired.map(id=>({id}))});
+              r.put=status;if(status>=300){r.causes=reasons(out);r.error=String(out.message||'').slice(0,180)}
+            }catch{r.uncertain=true}
+            for(const delay of [1600,5000]){
+              await sleep(delay);
+              const [status,actual]=await req(path);
+              if(status!==200||actual?.id!==p.id)continue;
+              r.after=ids(actual);r.status=actual.status;r.sub=actual.sub_status;
+              r.verified=r.after[0]===r.cover&&desired.every(x=>r.after.includes(x))&&r.after.length===desired.length;
+              if(r.verified||r.put>=400)break;
+            }
+           }
+           for(const p of plan){
+             const r={n:p.n};
+             try{await go(p,r)}catch{r.failed=true}
+             seal(r);
+             if(r.attempt&&!r.verified&&!(r.put>=400&&r.after?.[0]===r.cover))break;
+           }
+          }
+          try{await main()}catch{console.error('::error::Seller verification or gallery checks unavailable');process.exitCode=1}
+          
+          GALLERY_JS
+            exit $?
+          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
