@@ -111,68 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Check linked gallery records N6" ]]; then
-            node --input-type=module <<'GALLERY_JS'
-          import {relayClient,cipher} from './.github/oauth/seller.mjs';
-          import {randomBytes,createCipheriv,publicEncrypt,constants,createHash} from 'node:crypto';
-          import {brotliCompressSync} from 'node:zlib';
-          
-          import {setTimeout as sleep} from 'node:timers/promises';
-          
-          const receiver="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAqgrHlC8ap565wFk5bYKZ\nwb/kSHwdkPSOG2d5Qbgy/7+h8J0AQkb47dnpvhXYYBV1pdbmR8bHGhyLAwktfr7f\nTTRZh8urWpI/8YNZK8sJ547jx80Y+SHoRELBDPz7y7FAkbahIkqP0WsruTIqJ1Jj\nNXFwXZWP67D1ZvNHb+5mjKZ5O9m1BOX2x9dUxB0QCFZa8r55vILJRvASU9Voek8/\n6bPhIlqq2wGOit8xkST2U51L/s+KcQWHVBCGK2DloummY+76LvUuQpP6isJGCeuI\nkl51Qz7HWxgNlk1k70ZY82lKk983rhkmTJunTaZpmUpCap+zNSFEKA9woAxWircJ\nIXhAXEpjq5/75KKlPq9d9gIwB1I8XrpISOOVKb9tQqjGWcobkGXFe6hEqQpIbwQS\ny40HjHXlTpu1I/jr3OyNNTGn4YMw81IDjkHF9PR06iKB7jfSOwqPvkazgvxJJE6U\nzMp8TOCeDJxBur4GtVcBRud9oCGwZ6HYSGeFx++x/DExAgMBAAE=\n-----END PUBLIC KEY-----\n";
-          const hash=b=>createHash('sha256').update(b).digest('hex');
-          const seal=(rows)=>{
-           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
-           const enc=publicEncrypt({key:receiver,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key);
-           const bytes=brotliCompressSync(Buffer.from(JSON.stringify(rows)));
-           console.log('GALLERYRESULT_'+Buffer.concat([enc,iv,c.update(bytes),c.final(),c.getAuthTag()]).toString('base64'));
-          };
-          async function main(){
-           const {seller,envelope}=await relayClient()('read');
-           const auth=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-           if(auth.pending||!auth.access_token||auth.expires<Date.now()+120000)throw Error();
-           const req=async(path)=>{
-            const method='GET',body=undefined;
-            const headers={Authorization:'Bearer '+auth.access_token};
-          
-            if(!/^\/(moderations\/last_moderation\/MLC\d+-ITM|users\/me|items\/MLC\d+|user-product\/MLCU\d+\/performance)$/.test(path)) throw Error();
-            await sleep(240);
-            const res=await fetch('https://api.mercadolibre.com'+path,{method,body,headers,redirect:'error',signal:AbortSignal.timeout(30000)});
-            return [res.status,await res.json().catch(()=>({}))];
-           };
-           const [code,me]=await req('/users/me');
-           if(code!==200||String(me.id)!==String(seller)||me.site_id!=='MLC')throw Error();
-           const all=["MLC632649228", "MLC2358415113", "MLC2358415241", "MLC2358415259", "MLC2358661381", "MLC2358661581", "MLC4697377194", "MLC2358415197", "MLC2358661481", "MLC4608509776", "MLC2397296891", "MLC4608509828", "MLC4608509916", "MLC4608587434", "MLC4654500346", "MLC4654525376", "MLC4654525476", "MLC4654525560", "MLC4654550786", "MLC2400593155", "MLC4653401226", "MLC4682236338", "MLC2215959426", "MLC2358415137", "MLC2358415173"];
-           for(let index=0;index<all.length;index+=6) {
-             await Promise.all(all.slice(index,index+6).map(async(id,k)=>{
-              let n=index+k+1;
-              try{
-               const [code,i]=await req('/items/'+id);
-               if(code!==200||i.id!==id||String(i.seller_id)!==String(seller)||i.site_id!=='MLC'){seal({read:n,code});return}
-               if(i.status==='under_review'){
-                 try{
-                  const [mc,body]=await req('/moderations/last_moderation/'+id+'-ITM');
-                  let meta=JSON.stringify(body,(k,v)=>/user_id|seller_id|owner_id|contact|email|token|password|profile|address/.test(k)?undefined:v);
-                  seal({moderation:n,code:mc,info:meta.slice(0,5500)});
-                 }catch{}
-               }
-               let score=null;
-               if(/^MLCU\d+$/.test(i.user_product_id)){
-                 const [st,q]=await req('/user-product/'+i.user_product_id+'/performance');
-                 if(st===200&&q?.entity_id===i.user_product_id&&Number.isFinite(q?.score))score=q.score;
-               }
-               seal({read:n,id,verifiedAt:new Date().toISOString(),updated:i.last_updated,score,stock:i.available_quantity,state:i.status,sub:i.sub_status,pictures:i.pictures.map(x=>[x.id,x.max_size,x.secure_url])});
-              }catch{seal({read:n,error:true})}
-             }));
-             await sleep(450);
-           }
-          
-          }
-          try{await main()}catch{console.error('::error::Seller verification or gallery checks unavailable');process.exitCode=1}
-          
-          GALLERY_JS
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
