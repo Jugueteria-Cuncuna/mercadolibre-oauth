@@ -103,7 +103,7 @@ jobs:
       - name: Verify hosted connection
         env:
           MELI_CLIENT_SECRET: ${{ secrets.MELI_CLIENT_SECRET }}
-          CATALOG_CHECK: ${{ github.event.head_commit.message == 'Run encrypted catalog check 20261231' }}
+          CATALOG_CHECK: ${{ github.event.head_commit.message == 'Run encrypted catalog verification 20261231' }}
           FIVE_HOUR_CHECK: ${{ inputs.five_hour_check || false }}
           PAIRING: ${{ inputs.pairing }}
           PKCE: ${{ inputs.pkce || vars.MELI_PKCE == 'true' }}
@@ -127,7 +127,7 @@ jobs:
           const directory=process.env.RUNNER_TEMP, file=directory+'/products.jsonl';
           const pub="-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAmickWgHE61q3T0hOdNzD\nx3kB4GzBqNjI4+KkrujdGvGVODWa+msUcyG5ZY438LeLvUsxh0vwhbOUner4tOq/\n5GdoXeNnrE/LuWen6GC+IG0AuBNp8RSEZ6fBt2FZ+lTHFBqV2SdvPhHNZLqKGsA/\na2/BHZILFilPbHGqGJHEWxJLruHDg3aZubobJYk5Ch82RWviZKrP3Fn7NvFOcu7H\nvosyEnw0jq0tPEvyxUUe5g8NMx4EGLxPKkz4Lx5s4dIUN2B0dMcDzUFFzeQg2Dhn\nX19peRIzMIQjTNI2Mpbi642ELbDuMowIcqR/wNLswqEwWHmNXsiMyuNYlpRzbYh4\nFyW3luC/va5cYqCsf9I1YZuPBuZPQEvlXEfwhGslYoz+s23Pc6u+E1CcENkeIm5C\n1UtBfQcVh0YxhXI1KwXfALK7wHGqJt4rk9RgM771zeuw/MouNp2glwV4l278SZYe\na+oqZr5rCYTwlfSUyKo+dfg3RdvGMpURJneCxnTgXV2tAgMBAAE=\n-----END PUBLIC KEY-----\n";
           try {
-           const total=await exportCatalog({secret:process.env.MELI_CLIENT_SECRET,directory});
+           const total=await exportCatalog({secret:process.env.MELI_CLIENT_SECRET,directory,http:(u,o)=>{const url=new URL(u); if(url.pathname.startsWith("/items/"))url.searchParams.set("include_attributes","all");return fetch(url,o)}});
            const rows=readFileSync(file,'utf8').trim().split('\n').map(x=>JSON.parse(x)).filter(x=>x.status==='active'&&x.condition!=='used');
            const sets={}, categories=new Map();
            let missingSku=0;
@@ -158,7 +158,8 @@ jobs:
                 if(!['HEIGHT','WIDTH','LENGTH','WEIGHT'].every(x=>value('SELLER_PACKAGE_'+x)))add('dimAbsent');
              }
            }
-           const msg=JSON.stringify({total,active:rows.length,missingSku,...Object.fromEntries(Object.entries(sets).map(([k,s])=>[k,s.size]))});
+           const affected=new Set([...(sets.conditional||[]),...(sets.dimAbsent||[]),...(sets.requiredGTIN||[])]);
+ const msg=JSON.stringify({total,active:rows.length,missingSku,union:affected.size,...Object.fromEntries(Object.entries(sets).map(([k,s])=>[k,s.size]))});
            console.log('REPORTX '+publicEncrypt({key:pub,oaepHash:'sha256'},Buffer.from(msg)).toString('base64'));
           } catch(e){ console.log('::error::Read-only catalog audit failed. No changes requested.');process.exitCode=1 }
           finally{rmSync(file,{force:true})}
