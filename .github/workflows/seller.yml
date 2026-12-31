@@ -111,55 +111,6 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Scoped encrypted stock recheck 20261231" ]]; then
-            node --input-type=module <<'DOT_STOCK_RECHECK'
-          import {cipher,relayClient} from './.github/oauth/seller.mjs';
-          import {randomBytes,createCipheriv,publicEncrypt,constants} from 'node:crypto';
-          import {gzipSync} from 'node:zlib';
-          const pub="-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAp6v7mFRXL0v5oYT2nN1r\nDGCvcSMDEGtAbcxKMy/enItkUhSA9l6zKzYSG436O84IIdrP+n5Ci1O8Aj/PLjGh\nxo2VlkV341/9hPWhhiCqSEcuRmOmJTZjYena0okKYGDVYI4uaIqsFtiIxyGBWDTX\nC3Jr3cxhM4NCG6nvOcoKRn4KuVFJqSiFjhEbhOta0/0D20ze+I1trkLPYfx5LPhe\npEMm0m/0IQdXPLLb1fPkhPKhA143BVa7Xt3OOGagBHbjmpvFwAf4zzuQJL6MY92D\nI1GotgxK8EkWeaE6OgQT4GCQErjjcE1h1wyhpFtLJ/ZJFGFsGfGEElLBlQ9vnWmr\nBQIDAQAB\n-----END PUBLIC KEY-----\n";
-          
-          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-          const itemOK=id=>typeof id==='string'&&/^MLC\d+$/.test(id);
-          const attr=(i,k)=>i?.attributes?.find(a=>a.id===k)?.value_name??null;
-          async function main(){
-           const first=await relayClient()('read'),{seller,envelope}=first,grant=cipher(process.env.MELI_CLIENT_SECRET,seller).open(envelope);
-           if(!/^\d+$/.test(String(seller))||grant.pending||!grant.access_token||grant.expires<=Date.now()+120000)throw Error('Grant unavailable');
-           async function get(path){
-            if(!path.startsWith('/')||path.startsWith('//'))throw Error('Scope');
-            for(let n=0;n<3;n++){try{
-             const r=await fetch('https://api.mercadolibre.com'+path,{method:'GET',headers:{Authorization:'Bearer '+grant.access_token},redirect:'error',signal:AbortSignal.timeout(14000)});
-             if(r.status===429&&n<2){await sleep(1000+1000*n);continue}
-             return {code:r.status,body:await r.json().catch(()=>null)};
-            }catch{if(n<1){await sleep(300);continue}return {code:0,body:null}}}
-            return {code:429,body:null}
-           }
-           const me=await get('/users/me');if(me.code!==200||String(me.body?.id)!==String(seller)||me.body?.site_id!=='MLC')throw Error('Seller verification failed');
-          
-           const targets=[['07-642608','MLC2612586392','MLCU423180619'],['07-642608','MLC4656260138','MLCU5819905798'],['08-20400291','MLC2213144595','MLCU5096335604'],['08-20400291','MLC4653405138','MLCU5807214328']];
-           const rows=[];
-           for(const [sku,id,up] of targets){
-             const r=await get('/items/'+id+'?include_internal_attributes=true'),i=r.body;
-             const match=r.code===200&&i?.id===id&&String(i.seller_id)===String(seller)&&i.site_id==='MLC'&&i.user_product_id===up&&String(attr(i,'SELLER_SKU')??i.seller_custom_field)===sku;
-             if(!match){rows.push({sku,id,up,http:r.code,verified:false});continue;}
-             const loc=await get('/user-products/'+up+'/stock');
-             const locMatch=loc.code===200&&loc.body?.id===up&&String(loc.body?.user_id)===String(seller)&&Array.isArray(loc.body?.locations);
-             rows.push({sku,id,up,http:r.code,verified:true,itemQuantity:i.available_quantity,status:i.status,sub_status:i.sub_status,locationHttp:loc.code,locations:locMatch?loc.body.locations.map(l=>({type:l.type,status:l.status,quantity:l.quantity})):null});
-           }
-           const searches=[];
-           for(const sku of ['07-642608','08-20400291']){
-             const r=await get('/users/'+seller+'/items/search?seller_sku='+encodeURIComponent(sku)+'&limit=100');
-             searches.push({sku,http:r.code,total:r.body?.paging?.total,ids:Array.isArray(r.body?.results)?r.body.results.filter(itemOK):[]});
-           }
-           const last=await relayClient()('read');if(last.seller!==first.seller||last.envelope!==first.envelope||last.version!==first.version)throw Error('Connection changed');
-           const key=randomBytes(32),iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key,iv);
-           const packed=gzipSync(Buffer.from(JSON.stringify({checked:new Date().toISOString(),searches,rows})));const enc=Buffer.concat([c.update(packed),c.final()]).toString('base64');const chunks=enc.match(/.{1,1500}/g)||[];
-           console.log('DOT_RECHECK31_META='+JSON.stringify({key:publicEncrypt({key:pub,oaepHash:'sha256',padding:constants.RSA_PKCS1_OAEP_PADDING},key).toString('base64'),iv:iv.toString('base64'),tag:c.getAuthTag().toString('base64'),chunks:chunks.length}));
-           chunks.forEach((v,n)=>console.log('DOT_RECHECK31_CHUNK_'+n+'='+v));
-          }
-          try{await main()}catch{console.error('::error::Scoped stock lookup stopped.');process.exitCode=1}
-          DOT_STOCK_RECHECK
-            exit $?
-          fi
           if [[ "$FIVE_HOUR_CHECK" == "true" ]]; then
             if [[ -n "$PAIRING" || "$REPLACE" == "true" || "$QUALITY_AUDIT" == "true" || "$PRODUCT_BATCH" == "true" || "$EXPORT_CATALOG" == "true" ]]; then
               echo "::error::Scheduled checks cannot be combined with other operations."
