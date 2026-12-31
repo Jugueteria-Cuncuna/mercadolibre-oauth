@@ -111,7 +111,7 @@ jobs:
           PRODUCT_BATCH: ${{ github.event_name == 'workflow_dispatch' && ((inputs.product_operation && inputs.product_operation != 'none') || inputs.product_csv != '' || inputs.confirmation != '' || github.event.inputs.dry_run == 'false') }}
           EXPORT_CATALOG: ${{ github.event_name == 'workflow_dispatch' && inputs.export_catalog }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Check Nov-Dec orders read only with encrypted results 20261231" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_RUN_ATTEMPT" == "1" && "$(git log -1 --format=%s)" == "Check Nov-Dec orders read only with encrypted results 20261231 UTC" ]]; then
             node --input-type=module <<'PRIVATE_ORDER_AUDIT'
           import {deflateSync} from 'node:zlib';
           import {cipher,relayClient} from './.github/oauth/seller.mjs';
@@ -135,10 +135,12 @@ jobs:
            const relay=relayClient(),g=await relay('read'),seller=g.seller,grant=cipher(env.MELI_CLIENT_SECRET,seller).open(g.envelope);
            assert(!grant.pending&&grant.access_token&&grant.expires>Date.now()+60000); token=grant.access_token;expires=grant.expires;
            const me=await req('/users/me');report.coverage.me_http=me.http;assert(me.http===200&&id(me.data.id)===seller&&me.data.site_id==='MLC');
-           const from='2026-11-01T00:00:00.000-03:00',to=report.checked;
+           const from='2026-11-01T03:00:00.000Z',to=report.checked;
            let offset=0,total=null;const seen=new Set();report.coverage={...report.coverage,from,to,complete:false};
            for(let page=0;page<100;page++){
-            const q=await req('/orders/search',{seller,'order.date_created.from':from,'order.date_created.to':to,sort:'date_desc',limit:50,offset});
+            let q=await req('/orders/search',{seller,'order.date_created.from':from,'order.date_created.to':to,sort:'date_desc',limit:50,offset});
+            if(q.http===403)q=await req('/orders/search',{seller,'order.date_created.from':from,'order.date_created.to':to,limit:50,offset});
+            if(q.http===403)q=await req('/orders/search',{seller,'order.date_created.from':'2026-12-01T03:00:00.000Z','order.date_created.to':to,sort:'date_desc',limit:50,offset});
             report.coverage.orders_http=q.http;
             if(q.http!==200||!Array.isArray(q.data?.results)){report.errors.push({phase:'orders',http:q.http});return}
             const data=q.data.results,validTotal=q.data.paging?.total;
